@@ -1,8 +1,10 @@
 # notifier
 
 Cloudflare Worker that posts Discord notifications when a subscribed Kick
-channel goes live (via Kick webhooks) or a subscribed YouTube channel uploads
-a video (via WebSub/PubSubHubbub, with Data API polling as a backup).
+channel goes live (via Kick webhooks), a subscribed YouTube channel uploads
+a video (via WebSub/PubSubHubbub, with Data API polling as a backup), or a
+subscribed Steam app posts official news (via `ISteamNews/GetNewsForApp/v2`
+polling).
 
 The Worker uses Stratal modules for HTTP controllers, queue consumers, and cron
 jobs. Admin operations are exposed as authenticated HTTP routes and handled by
@@ -32,10 +34,16 @@ Subscriptions live as individual keys in the `subs` KV namespace:
 |-----|--------|
 | `kick:{user_id}` | `{ id, slug, active, channel?, links?, mentions? }` |
 | `youtube:{channelId}` | `{ id, name, url, active, icon?, channel?, lastSubscribedAt?, lastVerifiedAt?, polling?: boolean }` |
+| `steam:{appId}` | `{ id, name, url, active, channel, headerImage?, summarize?: boolean, createdAt }` |
 
 `active: false` keeps the record but skips Discord notifies. `polling: true`
 polls public uploads via Data API `playlistItems` (uploads playlist `UC…` →
-`UU…`) as a WebSub backup; omitting `polling` disables it.
+`UU…`) as a WebSub backup; omitting `polling` disables it. Steam subscriptions
+require a Discord `channel` (channel ID or thread ID), poll the latest 3
+official `steam_community_announcements` items on the hourly daytime ET cron via
+the `poll` queue, skip items published at or before `createdAt`, deduplicate
+permanently via `steam_news_sent:{appId}:{gid}`, and optionally summarize posts
+with Cloudflare Workers AI (`AI` binding) when `summarize: true`.
 
 The daily cron enqueues a WebSub refresh for **active** YouTube channels that
 have not been subscribed in the last 8 days. The queue consumer posts to the

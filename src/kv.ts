@@ -1,7 +1,13 @@
 export const KICK_PREFIX = "kick:";
 export const YOUTUBE_PREFIX = "youtube:";
 export const YOUTUBE_VIDEO_SENT_PREFIX = "youtube_video_sent:";
+export const STEAM_PREFIX = "steam:";
+export const STEAM_NEWS_SENT_PREFIX = "steam_news_sent:";
 
 export function youtubeVideoSentKey(videoId: string): string {
   return `${YOUTUBE_VIDEO_SENT_PREFIX}${videoId}`;
+}
+
+export function steamNewsSentKey(appId: number, gid: string): string {
+  return `${STEAM_NEWS_SENT_PREFIX}${appId}:${gid}`;
 }

@@ -22,7 +22,9 @@ export class DiscordService {
       channelId ??
       (provider === "kick"
         ? this.env.DISCORD_DEFAULT_CHANNEL
-        : this.env.DISCORD_DEFAULT_YOUTUBE_CHANNEL);
+        : provider === "youtube"
+          ? this.env.DISCORD_DEFAULT_YOUTUBE_CHANNEL
+          : undefined);
 
     if (!resolvedChannelId) throw new Error(`No Discord channel configured for ${provider}`);
 

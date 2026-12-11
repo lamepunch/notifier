@@ -4,6 +4,7 @@ import { QueueModule } from "stratal/queue";
 import { AdminModule } from "@/admin/admin.module";
 import { DiscordModule } from "@/discord/discord.module";
 import { KickWebhooksController } from "@/kick.controller";
+import { SteamModule } from "@/steam/steam.module";
 import { YouTubeModule } from "@/youtube/youtube.module";
 import { SubscriptionsService } from "@/subscriptions";
 
@@ -19,6 +20,7 @@ import { SubscriptionsService } from "@/subscriptions";
     }),
     AdminModule,
     DiscordModule,
+    SteamModule,
     YouTubeModule,
   ],
   controllers: [KickWebhooksController],

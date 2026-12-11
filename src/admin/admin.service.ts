@@ -4,6 +4,9 @@ import type { YouTubeChannelListResponse, YouTubeTarget } from "@/types/youtube"
 import type { KickChannelResponse, LookupResult, Provider, Subscription } from "@/types";
 import { HttpException } from "stratal/errors";
 import type { YouTubeSubscription as YouTubeRecord } from "@/types/youtube";
+import { SteamPollEnqueueJob } from "@/steam/jobs/poll-enqueue.job";
+import { SteamPollingService } from "@/steam/polling.service";
+import { SteamSubscriptionRepository } from "@/steam/subscription.repository";
 import { SubscriptionsService } from "@/subscriptions";
 import { YouTubePollEnqueueJob } from "@/youtube/jobs/poll-enqueue.job";
 import { YouTubeNotificationService } from "@/youtube/notifications.service";
@@ -11,7 +14,7 @@ import { YouTubePollingService } from "@/youtube/polling.service";
 import { YouTubeSubscriptionRepository } from "@/youtube/subscription.repository";
 import { WebSubService } from "@/youtube/websub.service";
 
-const PROVIDERS: Provider[] = ["kick", "youtube"];
+const PROVIDERS: Provider[] = ["kick", "youtube", "steam"];
 const YOUTUBE_ID_RE = /^UC[\w-]{22}$/;
 const YOUTUBE_VIDEO_ID_RE = /^[\w-]{11}$/;
 
@@ -31,6 +34,12 @@ export class AdminService {
     private readonly youtubeApi: YouTubePollingService,
     @inject(YouTubeNotificationService)
     private readonly notifications: YouTubeNotificationService,
+    @inject(SteamSubscriptionRepository)
+    private readonly steam: SteamSubscriptionRepository,
+    @inject(SteamPollingService)
+    private readonly steamApi: SteamPollingService,
+    @inject(SteamPollEnqueueJob)
+    private readonly steamPollJob: SteamPollEnqueueJob,
   ) {}
 
   async list(provider?: string): Promise<Record<string, Record<string, unknown>>> {
@@ -46,9 +55,13 @@ export class AdminService {
                 record,
               ]),
             )
-          : Object.fromEntries(
-              (await this.youtube.list()).map((record) => [this.youtube.key(record.id), record]),
-            );
+          : name === "youtube"
+            ? Object.fromEntries(
+                (await this.youtube.list()).map((record) => [this.youtube.key(record.id), record]),
+              )
+            : Object.fromEntries(
+                (await this.steam.list()).map((record) => [this.steam.key(record.id), record]),
+              );
 
     return out;
   }
@@ -73,6 +86,37 @@ export class AdminService {
     if (!record) throw new HttpException(404, `No YouTube subscription for ${id}`);
 
     return { [this.youtube.key(id)]: record, hub: await this.webSub.hubDetails(record) };
+  }
+
+  /** One Steam subscription from KV by numeric app id. */
+  async getSteam(id: string) {
+    let appId = requireSteamAppId(id);
+    let record = await this.steam.get(appId);
+
+    if (!record) throw new HttpException(404, `No Steam subscription for ${id}`);
+
+    return { [this.steam.key(appId)]: record };
+  }
+
+  async pollSteam(id: string) {
+    let appId = requireSteamAppId(id);
+    let record = await this.steam.get(appId);
+
+    if (!record) throw new HttpException(404, `No Steam subscription for ${id}`);
+
+    if (!record.active) throw new HttpException(400, `Steam subscription for ${id} is inactive`);
+
+    await this.steamPollJob.poll(appId);
+    return { [this.steam.key(appId)]: record, message: "Steam poll job enqueued" };
+  }
+
+  async setSteamSummarize(id: string, enabled: boolean) {
+    let appId = requireSteamAppId(id);
+    let record = await this.steam.setSummarize(appId, enabled);
+
+    if (!record) throw new HttpException(404, `No Steam subscription for ${id}`);
+
+    return { [this.steam.key(appId)]: record };
   }
 
   /**
@@ -103,8 +147,17 @@ export class AdminService {
     return { videoId, channelId: video.channelId, discord };
   }
 
-  async add(provider: string, alias: string, channel?: string) {
-    let found = await lookupByAlias(requireProvider(provider), alias, this.env.YOUTUBE_TOKEN);
+  async add(provider: string, alias: string, channel?: string, summarize?: boolean) {
+    let resolved = requireProvider(provider);
+
+    if (resolved === "steam") {
+      let found = await this.steamApi.lookupApp(alias);
+      let record = await this.steam.upsert(found, channel, summarize);
+
+      return { [this.steam.key(record.id)]: record };
+    }
+
+    let found = await lookupByAlias(resolved, alias, this.env.YOUTUBE_TOKEN);
 
     if (found.provider === "youtube") {
       let record = await this.youtube.upsert(found.record, channel);
@@ -121,7 +174,9 @@ export class AdminService {
   }
 
   async setActive(provider: string, id: string, active: boolean) {
-    if (requireProvider(provider) === "kick") {
+    let resolved = requireProvider(provider);
+
+    if (resolved === "kick") {
       let userId = Number(id);
 
       if (!Number.isInteger(userId)) throw new HttpException(400, "id must be a Kick user id");
@@ -134,6 +189,15 @@ export class AdminService {
 
       await this.subscriptions.save("kick", record);
       return { [this.subscriptions.key("kick", userId)]: record };
+    }
+
+    if (resolved === "steam") {
+      let appId = requireSteamAppId(id);
+      let record = await this.steam.setActive(appId, active);
+
+      if (!record) throw new HttpException(404, `No Steam subscription for ${id}`);
+
+      return { [this.steam.key(appId)]: record };
     }
 
     requireYouTubeId(id);
@@ -167,8 +231,17 @@ function requireYouTubeId(id: string) {
   if (!YOUTUBE_ID_RE.test(id)) throw new HttpException(400, "id must be a YouTube channel id");
 }
 
+function requireSteamAppId(id: string): number {
+  let appId = Number(id);
+
+  if (!/^\d+$/.test(id) || !Number.isSafeInteger(appId) || appId <= 0)
+    throw new HttpException(400, "id must be a Steam app id");
+
+  return appId;
+}
+
 async function lookupByAlias(
-  provider: Provider,
+  provider: "kick" | "youtube",
   alias: string,
   youtubeToken?: string,
 ): Promise<LookupResult> {

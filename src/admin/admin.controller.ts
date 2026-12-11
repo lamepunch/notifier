@@ -6,6 +6,7 @@ import { AdminService } from "@/admin/admin.service";
 const addSubscriptionBody = z.object({
   alias: z.string().trim().min(1),
   channel: z.string().trim().min(1).optional(),
+  summarize: z.boolean().optional(),
 });
 
 const postVideoBody = z.object({
@@ -16,13 +17,17 @@ const pollSubscriptionBody = z.object({
   polling: z.boolean(),
 });
 
+const summarizeSubscriptionBody = z.object({
+  summarize: z.boolean(),
+});
+
 @Controller("/admin", { security: ["bearerAuth"] })
 export class AdminController {
   constructor(@inject(AdminService) private readonly service: AdminService) {}
 
   @Get("/subscriptions", {
     summary: "List subscriptions",
-    description: "List all stored Kick and YouTube subscriptions.",
+    description: "List all stored Kick, YouTube, and Steam subscriptions.",
   })
   async list(ctx: RouterContext) {
     return ctx.json(await this.service.list());
@@ -56,6 +61,15 @@ export class AdminController {
     return ctx.json(await this.service.getYouTube(ctx.param("id")));
   }
 
+  @Get("/subscriptions/steam/:id", {
+    params: z.object({ id: z.string() }),
+    summary: "Get Steam subscription",
+    description: "Read one stored Steam subscription by numeric app id.",
+  })
+  async getSteam(ctx: RouterContext) {
+    return ctx.json(await this.service.getSteam(ctx.param("id")));
+  }
+
   @Post("/subscriptions/youtube/resync", {
     summary: "Resync YouTube subscriptions",
     description: "Enqueue WebSub subscription jobs for all active YouTube channels.",
@@ -76,6 +90,27 @@ export class AdminController {
     return ctx.json(await this.service.setYouTubePolling(ctx.param("id"), body.polling));
   }
 
+  @Post("/subscriptions/steam/:id/poll", {
+    params: z.object({ id: z.string() }),
+    summary: "Poll Steam subscription",
+    description: "Enqueue a Steam News poll job for an active Steam app subscription.",
+  })
+  async pollSteam(ctx: RouterContext) {
+    return ctx.json(await this.service.pollSteam(ctx.param("id")));
+  }
+
+  @Post("/subscriptions/steam/:id/summarize", {
+    params: z.object({ id: z.string() }),
+    body: summarizeSubscriptionBody,
+    summary: "Set Steam AI summarization",
+    description: "Enable or disable Cloudflare Workers AI summaries for a Steam app subscription.",
+  })
+  async setSteamSummarize(ctx: RouterContext) {
+    let body = await ctx.body<Infer<typeof summarizeSubscriptionBody>>();
+
+    return ctx.json(await this.service.setSteamSummarize(ctx.param("id"), body.summarize));
+  }
+
   @Post("/youtube/videos/:videoId/post", {
     params: z.object({ videoId: z.string() }),
     body: postVideoBody,
@@ -93,12 +128,15 @@ export class AdminController {
     params: z.object({ provider: z.string() }),
     body: addSubscriptionBody,
     summary: "Add subscription",
-    description: "Look up a provider alias and store a new active subscription.",
+    description:
+      "Look up a provider alias and store a new active subscription. `channel` accepts a Discord channel id or thread id (required when adding a new `steam` subscription); `summarize` enables Workers AI summaries for `steam`.",
   })
   async add(ctx: RouterContext) {
     let body = await ctx.body<Infer<typeof addSubscriptionBody>>();
 
-    return ctx.json(await this.service.add(ctx.param("provider"), body.alias, body.channel));
+    return ctx.json(
+      await this.service.add(ctx.param("provider"), body.alias, body.channel, body.summarize),
+    );
   }
 
   @Post("/subscriptions/:provider/:id/status/:state", {

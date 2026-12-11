@@ -25,7 +25,7 @@ export interface Subscription {
   mentions?: string[];
 }
 
-export type Provider = "kick" | "youtube";
+export type Provider = "kick" | "youtube" | "steam";
 
 export interface KickLookup {
   provider: "kick";

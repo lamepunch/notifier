@@ -31,6 +31,13 @@ know a name or `@handle`, list `GET /admin/subscriptions/youtube` and match on
 `name` or `url` to find the channel ID. For a missing Discord post, follow the
 `notifier-troubleshoot` skill.
 
+For Steam apps, `POST /admin/subscriptions/steam` accepts a numeric App ID (or
+Steam store/community URL) as `alias`, requires `channel` (a Discord channel ID
+or thread ID), and accepts optional `summarize: true` to enable Workers AI
+summaries. Inspect a single app with `GET /admin/subscriptions/steam/{appId}`,
+trigger an immediate poll with `POST /admin/subscriptions/steam/{appId}/poll`,
+or toggle AI summaries with `POST /admin/subscriptions/steam/{appId}/summarize`.
+
 Use `curl` or the standard library; do not recreate a project-specific CLI.
 If the OpenAPI document is unavailable, use the route descriptions in the
 Worker source only as a fallback and state that limitation.

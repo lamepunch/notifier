@@ -1,9 +1,14 @@
 import { DI_TOKENS, Singleton, inject } from "stratal/di";
 import type { StratalEnv } from "stratal";
 
-import type { Subscription } from "@/types";
-import { KICK_PREFIX, YOUTUBE_PREFIX } from "@/kv";
+import { KICK_PREFIX, STEAM_PREFIX, YOUTUBE_PREFIX } from "@/kv";
 import type { Provider } from "@/types";
+
+const PROVIDER_PREFIXES: Record<Provider, string> = {
+  kick: KICK_PREFIX,
+  youtube: YOUTUBE_PREFIX,
+  steam: STEAM_PREFIX,
+};
 
 @Singleton()
 export class SubscriptionsService {
@@ -34,6 +39,6 @@ export class SubscriptionsService {
   }
 
   private prefix(provider: Provider): string {
-    return provider === "kick" ? KICK_PREFIX : YOUTUBE_PREFIX;
+    return PROVIDER_PREFIXES[provider];
   }
 }
