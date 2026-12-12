@@ -15,18 +15,35 @@ const YOUTUBE_VIDEOS_URL = "https://www.googleapis.com/youtube/v3/videos";
 export class YouTubePollingService {
   constructor(@inject(DI_TOKENS.CloudflareEnv) private readonly env: StratalEnv) {}
 
-  async fetchUploadsPlaylistVideos(channelId: string): Promise<YouTubeVideo[]> {
+  fetchUploadsPlaylistVideos(channelId: string): Promise<YouTubeVideo[]> {
+    return this.fetchPlaylistVideos(`UU${channelId.slice(2)}`);
+  }
+
+  /** Fetch recent members-only long-form videos (`UUMF` system playlist). */
+  fetchMembersOnlyPlaylistVideos(channelId: string): Promise<YouTubeVideo[]> {
+    return this.fetchPlaylistVideos(`UUMF${channelId.slice(2)}`, {
+      membersOnly: true,
+      allowNotFound: true,
+    });
+  }
+
+  private async fetchPlaylistVideos(
+    playlistId: string,
+    options: { membersOnly?: boolean; allowNotFound?: boolean } = {},
+  ): Promise<YouTubeVideo[]> {
     if (!this.env.YOUTUBE_TOKEN) throw new Error("YOUTUBE_TOKEN is not set");
 
     let params = new URLSearchParams({
       part: "snippet,contentDetails",
       maxResults: "3",
-      playlistId: `UU${channelId.slice(2)}`,
+      playlistId,
       key: this.env.YOUTUBE_TOKEN,
     });
     let response = await fetch(`${YOUTUBE_PLAYLIST_ITEMS_URL}?${params}`, {
       headers: { Accept: "application/json" },
     });
+
+    if (options.allowNotFound && response.status === 404) return [];
 
     if (!response.ok)
       throw new Error(
@@ -35,7 +52,7 @@ export class YouTubePollingService {
 
     let data = (await response.json()) as YouTubePlaylistItemsResponse;
 
-    return this.videosFromPlaylistItems(data.items ?? []);
+    return this.videosFromPlaylistItems(data.items ?? [], options.membersOnly);
   }
 
   /** Look up one video by id; null when YouTube doesn't know it. */
@@ -67,12 +84,19 @@ export class YouTubePollingService {
     );
   }
 
-  private videosFromPlaylistItems(items: YouTubePlaylistItem[]): YouTubeVideo[] {
+  private videosFromPlaylistItems(
+    items: YouTubePlaylistItem[],
+    membersOnly = false,
+  ): YouTubeVideo[] {
     return items.flatMap((item) => {
       let videoId = item.contentDetails?.videoId ?? item.snippet?.resourceId?.videoId;
       let title = item.snippet?.title;
       let channelId = item.snippet?.channelId;
-      let published = item.contentDetails?.videoPublishedAt ?? item.snippet?.publishedAt ?? "";
+      // On `UUMF`, `contentDetails.videoPublishedAt` can be the earlier upload date
+      // while `snippet.publishedAt` is when the video entered the members-only playlist.
+      let published = membersOnly
+        ? (item.snippet?.publishedAt ?? item.contentDetails?.videoPublishedAt ?? "")
+        : (item.contentDetails?.videoPublishedAt ?? item.snippet?.publishedAt ?? "");
 
       if (!videoId || !title || !channelId) return [];
 
@@ -85,6 +109,7 @@ export class YouTubePollingService {
           updated: published,
           channelName: item.snippet?.channelTitle ?? "YouTube",
           videoUrl: `https://www.youtube.com/watch?v=${videoId}`,
+          ...(membersOnly ? { membersOnly: true } : {}),
         },
       ];
     });

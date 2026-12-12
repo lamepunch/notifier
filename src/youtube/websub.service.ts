@@ -179,6 +179,7 @@ export class WebSubService {
       id: sub.id,
       name: sub.name,
       polling: sub.polling === true,
+      pollingMembers: sub.pollingMembers === true,
       lastSubscribedAt: sub.lastSubscribedAt ?? null,
       state: response.ok ? (field("State") ?? "unparsed") : `http ${response.status}`,
       expiresAt: field("Expiration time"),

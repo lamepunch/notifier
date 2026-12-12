@@ -123,7 +123,7 @@ export class AdminService {
    * Post a video to Discord regardless of active/recent/dedup checks.
    * The embed and default channel come from the uploader's subscription.
    */
-  async postYouTubeVideo(videoId: string, channel?: string) {
+  async postYouTubeVideo(videoId: string, channel?: string, membersOnly?: boolean) {
     if (!YOUTUBE_VIDEO_ID_RE.test(videoId))
       throw new HttpException(400, "videoId must be a YouTube video id");
 
@@ -136,7 +136,7 @@ export class AdminService {
     if (!sub) throw new HttpException(404, `No YouTube subscription for ${video.channelId}`);
 
     let discord = await this.notifications.processYouTubeUpload(
-      video,
+      membersOnly ? { ...video, membersOnly: true } : video,
       channel ? { ...sub, channel } : sub,
     );
 
@@ -215,6 +215,17 @@ export class AdminService {
     if (!record) throw new HttpException(404, `No YouTube subscription for ${id}`);
 
     if (record.polling === true) await this.pollJob.poll(id);
+
+    return { [this.youtube.key(id)]: record };
+  }
+
+  async setYouTubePollingMembers(id: string, enabled: boolean) {
+    requireYouTubeId(id);
+    let record = await this.youtube.setPollingMembers(id, enabled);
+
+    if (!record) throw new HttpException(404, `No YouTube subscription for ${id}`);
+
+    if (record.pollingMembers === true) await this.pollJob.poll(id);
 
     return { [this.youtube.key(id)]: record };
   }

@@ -8,6 +8,7 @@ import { DiscordService } from "@/discord/discord.service";
 import { YouTubeSubscriptionRepository } from "@/youtube/subscription.repository";
 
 const YOUTUBE_EMBED_COLOR = 16_711_680;
+const YOUTUBE_MEMBERS_EMBED_COLOR = 2_860_608;
 const ONE_DAY_IN_MS = 24 * 60 * 60 * 1_000;
 
 @Transient()
@@ -55,6 +56,7 @@ export class YouTubeNotificationService {
       isSubscribed,
       isRecent,
       hasAlreadySent,
+      membersOnly: video.membersOnly === true,
     });
 
     if (isAccepted && sub) {
@@ -73,11 +75,13 @@ export class YouTubeNotificationService {
   }
 
   async processYouTubeUpload(video: YouTubeVideo, sub: YouTubeSubscription) {
-    let { videoId, title, channelName, channelId, videoUrl } = video;
+    let { videoId, title, channelName, channelId, videoUrl, membersOnly } = video;
     let thumbnailUrl = `https://i3.ytimg.com/vi/${videoId}/maxresdefault.jpg`;
 
     let message = {
-      content: ":new: YouTube video just uploaded!",
+      content: membersOnly
+        ? ":star: Members-only YouTube video just uploaded!"
+        : ":new: YouTube video just uploaded!",
       embeds: [
         {
           title,
@@ -88,7 +92,7 @@ export class YouTubeNotificationService {
             url: sub.url || `https://www.youtube.com/channel/${channelId}`,
             ...(sub.icon ? { icon_url: sub.icon } : {}),
           },
-          color: YOUTUBE_EMBED_COLOR,
+          color: membersOnly ? YOUTUBE_MEMBERS_EMBED_COLOR : YOUTUBE_EMBED_COLOR,
         },
       ],
     };

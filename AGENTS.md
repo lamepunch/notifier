@@ -86,13 +86,13 @@ Cloudflare Worker (`src/index.ts`) posts Discord messages for Kick go-live webho
 Subscriptions are one KV key per channel/app in `subs`:
 
 - Kick: `kick:{user_id}` → `{ id, slug, active, channel?, links?, mentions? }`
-- YouTube: `youtube:{channelId}` → `{ id, name, url, active, icon?, channel?, lastSubscribedAt?, lastVerifiedAt?, polling?: boolean }`
+- YouTube: `youtube:{channelId}` → `{ id, name, url, active, icon?, channel?, lastSubscribedAt?, lastVerifiedAt?, polling?: boolean, pollingMembers?: boolean }`
 - Steam: `steam:{appId}` → `{ id, name, url, active, channel, headerImage?, summarize?: boolean, createdAt }`
 - Deduplication: `youtube_video_sent:{videoId}`, `steam_news_sent:{appId}:{gid}`
 
-`active: false` skips Discord. `polling: true` enables the WebSub-outage backup through the YouTube Data API. On Steam subscriptions, `channel` accepts a Discord channel ID or thread ID, only official announcements (`steam_community_announcements`) published after `createdAt` are posted, and `summarize: true` enables Cloudflare Workers AI (`AI` binding) bullet summaries.
+`active: false` skips Discord. `polling: true` enables the WebSub-outage backup through the YouTube Data API (`UU` playlist), and `pollingMembers: true` polls members-only long-form videos (`UUMF` playlist) independently of WebSub. On Steam subscriptions, `channel` accepts a Discord channel ID or thread ID, only official announcements (`steam_community_announcements`) published after `createdAt` are posted, and `summarize: true` enables Cloudflare Workers AI (`AI` binding) bullet summaries.
 
-The daily cron refreshes active YouTube WebSub subscriptions whose lease is missing or older than 8 days (2-day margin before the 10-day lease expires). The poll cron runs hourly from 8 AM to 11 PM ET (one hour later during daylight saving time, since cron runs on UTC) and enqueues work on the `poll` queue for active YouTube channels with `polling === true` (`youtube.poll`) and all active Steam apps (`steam.poll`). Failed WebSub requests enable polling. WebSub notifications for active subscriptions clear polling.
+The daily cron refreshes active YouTube WebSub subscriptions whose lease is missing or older than 8 days (2-day margin before the 10-day lease expires). The poll cron runs hourly from 8 AM to 11 PM ET (one hour later during daylight saving time, since cron runs on UTC) and enqueues work on the `poll` queue for active YouTube channels with `polling === true` or `pollingMembers === true` (`youtube.poll`) and all active Steam apps (`steam.poll`). Failed WebSub requests enable `polling`. WebSub notifications for active subscriptions clear `polling` (leaving `pollingMembers` untouched).
 
 WebSub verification is supported at `GET /webhooks/youtube` and the backward-compatible fallback `GET /`; the challenge is accepted only for known YouTube subscriptions. Feed uploads are handled at `POST /webhooks/youtube`.
 

@@ -79,6 +79,28 @@ export class YouTubeSubscriptionRepository {
   }
 
   /**
+   * Returns the updated record, or null when the channel is unknown.
+   * Disabling deletes the field: `pollingMembers` is stored as `true` or absent, never `false`.
+   * Read-modify-write, not atomic.
+   */
+  async setPollingMembers(
+    channelId: string,
+    enabled: boolean,
+  ): Promise<YouTubeSubscription | null> {
+    let existing = await this.get(channelId);
+
+    if (!existing) return null;
+
+    let record: YouTubeSubscription = { ...existing };
+
+    if (enabled) record.pollingMembers = true;
+    else delete record.pollingMembers;
+
+    await this.save(record);
+    return record;
+  }
+
+  /**
    * Store a freshly looked-up channel as active, keeping the Discord channel,
    * WebSub timestamps, and polling flag from any existing record. Always sets
    * `active: true`, so re-adding a deactivated channel reactivates it. An explicit
@@ -104,6 +126,8 @@ export class YouTubeSubscriptionRepository {
     if (existing?.lastVerifiedAt) record.lastVerifiedAt = existing.lastVerifiedAt;
 
     if (existing?.polling === true) record.polling = true;
+
+    if (existing?.pollingMembers === true) record.pollingMembers = true;
 
     await this.save(record);
     return record;

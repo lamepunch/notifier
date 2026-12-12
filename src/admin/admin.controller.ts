@@ -11,10 +11,15 @@ const addSubscriptionBody = z.object({
 
 const postVideoBody = z.object({
   channel: z.string().trim().min(1).optional(),
+  membersOnly: z.boolean().optional(),
 });
 
 const pollSubscriptionBody = z.object({
   polling: z.boolean(),
+});
+
+const pollMembersSubscriptionBody = z.object({
+  pollingMembers: z.boolean(),
 });
 
 const summarizeSubscriptionBody = z.object({
@@ -90,6 +95,20 @@ export class AdminController {
     return ctx.json(await this.service.setYouTubePolling(ctx.param("id"), body.polling));
   }
 
+  @Post("/subscriptions/youtube/:id/poll-members", {
+    params: z.object({ id: z.string() }),
+    body: pollMembersSubscriptionBody,
+    summary: "Set YouTube members-only polling",
+    description: "Enable or disable members-only (`UUMF`) polling for a YouTube channel.",
+  })
+  async setPollingMembers(ctx: RouterContext) {
+    let body = await ctx.body<Infer<typeof pollMembersSubscriptionBody>>();
+
+    return ctx.json(
+      await this.service.setYouTubePollingMembers(ctx.param("id"), body.pollingMembers),
+    );
+  }
+
   @Post("/subscriptions/steam/:id/poll", {
     params: z.object({ id: z.string() }),
     summary: "Poll Steam subscription",
@@ -121,7 +140,9 @@ export class AdminController {
   async postVideo(ctx: RouterContext) {
     let body = await ctx.body<Infer<typeof postVideoBody>>();
 
-    return ctx.json(await this.service.postYouTubeVideo(ctx.param("videoId"), body.channel));
+    return ctx.json(
+      await this.service.postYouTubeVideo(ctx.param("videoId"), body.channel, body.membersOnly),
+    );
   }
 
   @Post("/subscriptions/:provider", {

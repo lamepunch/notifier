@@ -8,6 +8,7 @@ export interface YouTubeSubscription {
   lastSubscribedAt?: string;
   lastVerifiedAt?: string;
   polling?: boolean;
+  pollingMembers?: boolean;
 }
 
 export interface YouTubeLookup {
@@ -23,6 +24,7 @@ export interface YouTubeVideo {
   published: string;
   updated: string;
   videoUrl: string;
+  membersOnly?: boolean;
 }
 
 export interface YouTubeFeedEntry {

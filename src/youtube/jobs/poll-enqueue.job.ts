@@ -34,9 +34,11 @@ export class YouTubePollEnqueueJob implements CronJob {
     });
   }
 
-  // Queue active YouTube channels whose WebSub subscriptions use polling fallback.
+  // Queue active YouTube channels using WebSub polling fallback or members-only polling.
   async enqueuePolls(source = "cron"): Promise<{ count: number }> {
-    let selected = (await this.subscriptions.listActive()).filter((sub) => sub.polling === true);
+    let selected = (await this.subscriptions.listActive()).filter(
+      (sub) => sub.polling === true || sub.pollingMembers === true,
+    );
 
     for (let sub of selected) await this.poll(sub.id, source);
 

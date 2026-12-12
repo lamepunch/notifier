@@ -25,9 +25,14 @@ export class YouTubePollConsumer implements IQueueConsumer<YouTubePollJob> {
     let { channelId } = message.payload;
     let sub = await this.subscriptions.get(channelId);
 
-    if (!sub?.active || sub.polling !== true) return;
+    if (!sub?.active || (sub.polling !== true && sub.pollingMembers !== true)) return;
 
-    for (let video of await this.polling.fetchUploadsPlaylistVideos(channelId))
-      await this.notifications.notifyIfNewYouTubeVideo(video, this.ctx);
+    if (sub.polling === true)
+      for (let video of await this.polling.fetchUploadsPlaylistVideos(channelId))
+        await this.notifications.notifyIfNewYouTubeVideo(video, this.ctx);
+
+    if (sub.pollingMembers === true)
+      for (let video of await this.polling.fetchMembersOnlyPlaylistVideos(channelId))
+        await this.notifications.notifyIfNewYouTubeVideo(video, this.ctx);
   }
 }
