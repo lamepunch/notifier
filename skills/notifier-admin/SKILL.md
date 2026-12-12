@@ -13,11 +13,11 @@ The production base URL is `https://notifier.grenuttag.workers.dev`. Use
 token. Local development uses `http://localhost:8787` and
 `NOTIFIER_ADMIN_TOKEN`.
 
-Before acting, fetch the live OpenAPI document from `/openapi.json` (try
-`/api/openapi.json` if needed) and use its operation definitions rather than
-hard-coding route names. Resolve path parameters, query parameters, request
-bodies, and content types from the selected operation. Send
-`Authorization: Bearer <token>` and parse JSON responses.
+Before acting, fetch the live OpenAPI document from `/api/openapi.json` and use
+its operation definitions rather than hard-coding route names. Resolve path
+parameters, query parameters, request bodies, and content types from the
+selected operation. Send `Authorization: Bearer <token>` and parse JSON
+responses.
 
 Read operations may run immediately. For mutations, summarize the exact
 operation and affected resource and obtain user confirmation unless the user
