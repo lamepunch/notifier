@@ -3,6 +3,7 @@ export const YOUTUBE_PREFIX = "youtube:";
 export const YOUTUBE_VIDEO_SENT_PREFIX = "youtube_video_sent:";
 export const STEAM_PREFIX = "steam:";
 export const STEAM_NEWS_SENT_PREFIX = "steam_news_sent:";
+export const CHANNEL_PREFIX = "channel:";
 
 export function youtubeVideoSentKey(videoId: string): string {
   return `${YOUTUBE_VIDEO_SENT_PREFIX}${videoId}`;

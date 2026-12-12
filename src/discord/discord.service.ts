@@ -4,27 +4,41 @@ import { LOGGER_TOKENS } from "stratal/logger";
 import type { LoggerService } from "stratal/logger";
 
 import type { Provider } from "@/types";
+import { ChannelAliasRepository } from "@/discord/channel-alias.repository";
 
 @Transient()
 export class DiscordService {
   constructor(
     @inject(DI_TOKENS.CloudflareEnv) private readonly env: StratalEnv,
     @inject(LOGGER_TOKENS.LoggerService) private readonly logger: LoggerService,
+    @inject(ChannelAliasRepository) private readonly channels: ChannelAliasRepository,
   ) {}
 
   /** Returns where the message was posted, or undefined if Discord rejected it. */
   async sendMessage(
     provider: Provider,
     message: unknown,
-    channelId?: string,
+    channel?: string,
   ): Promise<{ channelId: string; messageId: string } | undefined> {
-    let resolvedChannelId =
-      channelId ??
-      (provider === "kick"
-        ? this.env.DISCORD_DEFAULT_CHANNEL
-        : provider === "youtube"
-          ? this.env.DISCORD_DEFAULT_YOUTUBE_CHANNEL
-          : undefined);
+    let resolvedChannelId: string | undefined;
+
+    if (channel) {
+      let resolved = await this.channels.resolve(channel);
+
+      if (!resolved) {
+        this.logger.error("Unknown Discord channel alias", { provider, channel });
+        throw new Error(`Unknown Discord channel alias: ${channel}`);
+      }
+
+      resolvedChannelId = resolved;
+    } else {
+      resolvedChannelId =
+        provider === "kick"
+          ? this.env.DISCORD_DEFAULT_CHANNEL
+          : provider === "youtube"
+            ? this.env.DISCORD_DEFAULT_YOUTUBE_CHANNEL
+            : undefined;
+    }
 
     if (!resolvedChannelId) throw new Error(`No Discord channel configured for ${provider}`);
 

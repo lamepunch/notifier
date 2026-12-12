@@ -35,6 +35,7 @@ Subscriptions live as individual keys in the `subs` KV namespace:
 | `kick:{user_id}` | `{ id, slug, active, channel?, links?, mentions? }` |
 | `youtube:{channelId}` | `{ id, name, url, active, icon?, channel?, lastSubscribedAt?, lastVerifiedAt?, polling?: boolean }` |
 | `steam:{appId}` | `{ id, name, url, active, channel, headerImage?, summarize?: boolean, createdAt }` |
+| `channel:{name}` | Discord channel ID or thread ID (named alias resolved at send time) |
 
 `active: false` keeps the record but skips Discord notifies. `polling: true`
 polls public uploads via Data API `playlistItems` (uploads playlist `UC…` →

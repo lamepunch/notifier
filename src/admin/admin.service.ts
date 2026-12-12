@@ -4,6 +4,8 @@ import type { YouTubeChannelListResponse, YouTubeTarget } from "@/types/youtube"
 import type { KickChannelResponse, LookupResult, Provider, Subscription } from "@/types";
 import { HttpException } from "stratal/errors";
 import type { YouTubeSubscription as YouTubeRecord } from "@/types/youtube";
+import { CHANNEL_PREFIX } from "@/kv";
+import { ChannelAliasRepository, isValidChannelAlias } from "@/discord/channel-alias.repository";
 import { SteamPollEnqueueJob } from "@/steam/jobs/poll-enqueue.job";
 import { SteamPollingService } from "@/steam/polling.service";
 import { SteamSubscriptionRepository } from "@/steam/subscription.repository";
@@ -40,7 +42,49 @@ export class AdminService {
     private readonly steamApi: SteamPollingService,
     @inject(SteamPollEnqueueJob)
     private readonly steamPollJob: SteamPollEnqueueJob,
+    @inject(ChannelAliasRepository)
+    private readonly channels: ChannelAliasRepository,
   ) {}
+
+  listChannels(): Promise<Record<string, string>> {
+    return this.channels.list();
+  }
+
+  async getChannel(name: string): Promise<Record<string, string>> {
+    let alias = requireChannelAlias(name);
+    let channelId = await this.channels.get(alias);
+
+    if (!channelId) throw new HttpException(404, `No channel alias for ${alias}`);
+
+    return { [this.channels.key(alias)]: channelId };
+  }
+
+  async setChannel(name: string, channelId: string): Promise<Record<string, string>> {
+    let alias = requireChannelAlias(name);
+    let trimmedId = channelId.trim();
+
+    if (!/^\d+$/.test(trimmedId))
+      throw new HttpException(400, "channelId must be a numeric Discord channel or thread id");
+
+    await this.channels.save(alias, trimmedId);
+    return { [this.channels.key(alias)]: trimmedId };
+  }
+
+  async deleteChannel(name: string): Promise<{ deleted: string }> {
+    let alias = requireChannelAlias(name);
+    let key = this.channels.key(alias);
+    let existing = await this.channels.get(alias);
+
+    if (!existing) throw new HttpException(404, `No channel alias for ${alias}`);
+
+    let inUse = await this.findSubscriptionsUsingChannel(key);
+
+    if (inUse.length > 0)
+      throw new HttpException(409, `Channel alias "${key}" is in use by: ${inUse.join(", ")}`);
+
+    await this.channels.delete(alias);
+    return { deleted: key };
+  }
 
   async list(provider?: string): Promise<Record<string, Record<string, unknown>>> {
     let names = provider ? [requireProvider(provider)] : PROVIDERS;
@@ -135,9 +179,10 @@ export class AdminService {
 
     if (!sub) throw new HttpException(404, `No YouTube subscription for ${video.channelId}`);
 
+    let validatedChannel = await this.validateChannelTarget(channel);
     let discord = await this.notifications.processYouTubeUpload(
       membersOnly ? { ...video, membersOnly: true } : video,
-      channel ? { ...sub, channel } : sub,
+      validatedChannel ? { ...sub, channel: validatedChannel } : sub,
     );
 
     if (!discord) throw new HttpException(502, "Discord rejected the message; check Workers Logs");
@@ -149,10 +194,11 @@ export class AdminService {
 
   async add(provider: string, alias: string, channel?: string, summarize?: boolean) {
     let resolved = requireProvider(provider);
+    let validatedChannel = await this.validateChannelTarget(channel);
 
     if (resolved === "steam") {
       let found = await this.steamApi.lookupApp(alias);
-      let record = await this.steam.upsert(found, channel, summarize);
+      let record = await this.steam.upsert(found, validatedChannel, summarize);
 
       return { [this.steam.key(record.id)]: record };
     }
@@ -160,7 +206,7 @@ export class AdminService {
     let found = await lookupByAlias(resolved, alias, this.env.YOUTUBE_TOKEN);
 
     if (found.provider === "youtube") {
-      let record = await this.youtube.upsert(found.record, channel);
+      let record = await this.youtube.upsert(found.record, validatedChannel);
 
       await this.webSub.enqueue(record.id);
       return {
@@ -170,7 +216,7 @@ export class AdminService {
       };
     }
 
-    return upsertKick(found.record, channel, this.subscriptions);
+    return upsertKick(found.record, validatedChannel, this.subscriptions);
   }
 
   async setActive(provider: string, id: string, active: boolean) {
@@ -229,6 +275,51 @@ export class AdminService {
 
     return { [this.youtube.key(id)]: record };
   }
+
+  private async validateChannelTarget(channel?: string): Promise<string | undefined> {
+    if (!channel) return undefined;
+
+    if (!channel.startsWith(CHANNEL_PREFIX)) return channel;
+
+    let alias = requireChannelAlias(channel.slice(CHANNEL_PREFIX.length));
+    let target = await this.channels.get(alias);
+
+    if (!target)
+      throw new HttpException(
+        400,
+        `Unknown channel alias "${channel}". Create it via PUT /admin/channels/${alias}.`,
+      );
+
+    return channel;
+  }
+
+  private async findSubscriptionsUsingChannel(key: string): Promise<string[]> {
+    let [kick, youtube, steam] = await Promise.all([
+      this.subscriptions.list<Subscription>("kick"),
+      this.youtube.list(),
+      this.steam.list(),
+    ]);
+    let matches: string[] = [];
+
+    for (let sub of kick)
+      if (sub.channel === key) matches.push(this.subscriptions.key("kick", sub.id));
+
+    for (let sub of youtube) if (sub.channel === key) matches.push(this.youtube.key(sub.id));
+
+    for (let sub of steam) if (sub.channel === key) matches.push(this.steam.key(sub.id));
+
+    return matches;
+  }
+}
+
+function requireChannelAlias(value: string): string {
+  if (!isValidChannelAlias(value))
+    throw new HttpException(
+      400,
+      "Channel alias must start with a letter or digit and contain only lowercase letters, numbers, '-' or '_'",
+    );
+
+  return value;
 }
 
 function requireProvider(value: string): Provider {

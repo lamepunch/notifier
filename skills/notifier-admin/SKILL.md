@@ -32,11 +32,21 @@ know a name or `@handle`, list `GET /admin/subscriptions/youtube` and match on
 `notifier-troubleshoot` skill.
 
 For Steam apps, `POST /admin/subscriptions/steam` accepts a numeric App ID (or
-Steam store/community URL) as `alias`, requires `channel` (a Discord channel ID
-or thread ID), and accepts optional `summarize: true` to enable Workers AI
-summaries. Inspect a single app with `GET /admin/subscriptions/steam/{appId}`,
-trigger an immediate poll with `POST /admin/subscriptions/steam/{appId}/poll`,
-or toggle AI summaries with `POST /admin/subscriptions/steam/{appId}/summarize`.
+Steam store/community URL) as `alias`, requires `channel` (a Discord channel ID,
+thread ID, or channel alias), and accepts optional `summarize: true` to enable
+Workers AI summaries. Inspect a single app with
+`GET /admin/subscriptions/steam/{appId}`, trigger an immediate poll with
+`POST /admin/subscriptions/steam/{appId}/poll`, or toggle AI summaries with
+`POST /admin/subscriptions/steam/{appId}/summarize`.
+
+Named Discord channel aliases (such as `channel:gaming` or `channel:computers`)
+live under `/admin/channels` (`GET /admin/channels`, `GET /admin/channels/{name}`,
+`PUT /admin/channels/{name}` with `{"channelId": "..."}`, and
+`DELETE /admin/channels/{name}`). When adding a subscription or posting a video,
+`channel` accepts either a Discord ID or a prefixed alias (`channel:{name}`);
+values starting with `channel:` are stored as-is and resolved from KV when
+posting to Discord. List `GET /admin/channels` if the user refers to a channel
+by name.
 
 Use `curl` or the standard library; do not recreate a project-specific CLI.
 If the OpenAPI document is unavailable, use the route descriptions in the

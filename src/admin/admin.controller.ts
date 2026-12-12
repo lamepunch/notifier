@@ -1,6 +1,6 @@
 import { z, type infer as Infer } from "stratal/validation";
 import { inject } from "stratal/di";
-import { Controller, Get, Post, type RouterContext } from "stratal/router";
+import { Controller, Delete, Get, Post, Put, type RouterContext } from "stratal/router";
 import { AdminService } from "@/admin/admin.service";
 
 const addSubscriptionBody = z.object({
@@ -26,9 +26,52 @@ const summarizeSubscriptionBody = z.object({
   summarize: z.boolean(),
 });
 
+const setChannelBody = z.object({
+  channelId: z.string().trim().min(1),
+});
+
 @Controller("/admin", { security: ["bearerAuth"] })
 export class AdminController {
   constructor(@inject(AdminService) private readonly service: AdminService) {}
+
+  @Get("/channels", {
+    summary: "List channel aliases",
+    description: "List all named Discord channel aliases.",
+  })
+  async listChannels(ctx: RouterContext) {
+    return ctx.json(await this.service.listChannels());
+  }
+
+  @Get("/channels/:name", {
+    params: z.object({ name: z.string() }),
+    summary: "Get channel alias",
+    description: "Read one named Discord channel alias.",
+  })
+  async getChannel(ctx: RouterContext) {
+    return ctx.json(await this.service.getChannel(ctx.param("name")));
+  }
+
+  @Put("/channels/:name", {
+    params: z.object({ name: z.string() }),
+    body: setChannelBody,
+    summary: "Set channel alias",
+    description:
+      "Create or update a named Discord channel alias pointing to a Discord channel or thread id.",
+  })
+  async setChannel(ctx: RouterContext) {
+    let body = await ctx.body<Infer<typeof setChannelBody>>();
+
+    return ctx.json(await this.service.setChannel(ctx.param("name"), body.channelId));
+  }
+
+  @Delete("/channels/:name", {
+    params: z.object({ name: z.string() }),
+    summary: "Delete channel alias",
+    description: "Delete a named Discord channel alias when no stored subscription references it.",
+  })
+  async deleteChannel(ctx: RouterContext) {
+    return ctx.json(await this.service.deleteChannel(ctx.param("name")));
+  }
 
   @Get("/subscriptions", {
     summary: "List subscriptions",
@@ -135,7 +178,7 @@ export class AdminController {
     body: postVideoBody,
     summary: "Post YouTube video",
     description:
-      "Post a video to Discord, skipping dedup and recency checks. Uses the uploader's subscription channel unless `channel` is given.",
+      "Post a video to Discord, skipping dedup and recency checks. Uses the uploader's subscription channel unless `channel` (a Discord channel/thread id or `channel:{name}` alias) is given.",
   })
   async postVideo(ctx: RouterContext) {
     let body = await ctx.body<Infer<typeof postVideoBody>>();
@@ -150,7 +193,7 @@ export class AdminController {
     body: addSubscriptionBody,
     summary: "Add subscription",
     description:
-      "Look up a provider alias and store a new active subscription. `channel` accepts a Discord channel id or thread id (required when adding a new `steam` subscription); `summarize` enables Workers AI summaries for `steam`.",
+      "Look up a provider alias and store a new active subscription. `channel` accepts a Discord channel/thread id or a `channel:{name}` alias from `/admin/channels` (required when adding a new `steam` subscription); `summarize` enables Workers AI summaries for `steam`.",
   })
   async add(ctx: RouterContext) {
     let body = await ctx.body<Infer<typeof addSubscriptionBody>>();

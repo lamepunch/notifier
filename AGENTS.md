@@ -88,6 +88,7 @@ Subscriptions are one KV key per channel/app in `subs`:
 - Kick: `kick:{user_id}` → `{ id, slug, active, channel?, links?, mentions? }`
 - YouTube: `youtube:{channelId}` → `{ id, name, url, active, icon?, channel?, lastSubscribedAt?, lastVerifiedAt?, polling?: boolean, pollingMembers?: boolean }`
 - Steam: `steam:{appId}` → `{ id, name, url, active, channel, headerImage?, summarize?: boolean, createdAt }`
+- Channel aliases: `channel:{name}` → Discord channel or thread ID (subscriptions store either a raw Discord ID or `channel:{name}`; values starting with `channel:` are resolved from KV at send time)
 - Deduplication: `youtube_video_sent:{videoId}`, `steam_news_sent:{appId}:{gid}`
 
 `active: false` skips Discord. `polling: true` enables the WebSub-outage backup through the YouTube Data API (`UU` playlist), and `pollingMembers: true` polls members-only long-form videos (`UUMF` playlist) independently of WebSub. On Steam subscriptions, `channel` accepts a Discord channel ID or thread ID, only official announcements (`steam_community_announcements`) published after `createdAt` are posted, and `summarize: true` enables Cloudflare Workers AI (`AI` binding) bullet summaries.
@@ -96,7 +97,7 @@ The daily cron refreshes active YouTube WebSub subscriptions whose lease is miss
 
 WebSub verification is supported at `GET /webhooks/youtube` and the backward-compatible fallback `GET /`; the challenge is accepted only for known YouTube subscriptions. Feed uploads are handled at `POST /webhooks/youtube`.
 
-Admin routes under `src/admin/` support listing, adding, activating, deactivating, resyncing, and polling subscriptions using Bearer `ADMIN_TOKEN` authentication.
+Admin routes under `src/admin/` support listing, adding, activating, deactivating, resyncing, and polling subscriptions, plus managing named Discord channel aliases (`/admin/channels`), using Bearer `ADMIN_TOKEN` authentication.
 
 # Important details
 
