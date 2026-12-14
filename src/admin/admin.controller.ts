@@ -193,7 +193,7 @@ export class AdminController {
     body: addSubscriptionBody,
     summary: "Add subscription",
     description:
-      "Look up a provider alias and store a new active subscription. `channel` accepts a Discord channel/thread id or a `channel:{name}` alias from `/admin/channels` (required when adding a new `steam` subscription); `summarize` enables Workers AI summaries for `steam`.",
+      "Look up a provider alias and store a new active subscription. `channel` accepts a Discord channel/thread id or a `channel:{name}` alias from `/admin/channels` (required when adding a new `steam` subscription); `summarize` defaults to `true` for `steam` (pass `false` to disable Workers AI summaries).",
   })
   async add(ctx: RouterContext) {
     let body = await ctx.body<Infer<typeof addSubscriptionBody>>();

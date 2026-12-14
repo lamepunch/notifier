@@ -80,6 +80,10 @@ export class SteamPollingService {
     throw new HttpException(404, `No Steam app for ${appId}`);
   }
 
+  /**
+   * Fetch the 3 latest official Steam community announcements with full contents
+   * (`maxlength=0`), sorted oldest-first so Discord notifications post in order.
+   */
   async fetchNews(appId: number): Promise<SteamNewsItem[]> {
     let params = new URLSearchParams({
       appid: String(appId),
@@ -99,6 +103,11 @@ export class SteamPollingService {
     return this.itemsFromApi(appId, data.appnews?.newsitems ?? []);
   }
 
+  /**
+   * Normalize raw Steam API items for Discord notifications: drops incomplete
+   * entries, resolves preview images and tags, and sorts oldest-first since
+   * Steam returns newest-first.
+   */
   private itemsFromApi(appId: number, items: SteamNewsApiItem[]): SteamNewsItem[] {
     return items
       .flatMap((item): SteamNewsItem[] => {
@@ -124,12 +133,23 @@ export class SteamPollingService {
 
         if (imageUrl) record.imageUrl = imageUrl;
 
+        let tags = item.tags?.filter(
+          (tag): tag is string => typeof tag === "string" && tag.length > 0,
+        );
+
+        if (tags && tags.length > 0) record.tags = tags;
+
         return [record];
       })
       .sort((a, b) => a.publishedAt - b.publishedAt);
   }
 }
 
+/**
+ * Pull the first usable preview image from a Steam post: BBCode/HTML `img` tags
+ * first (expanding Steam's `{STEAM_CLAN_IMAGE}` placeholder), falling back to
+ * the YouTube thumbnail for `[previewyoutube=...]` embeds.
+ */
 function extractFirstImageUrl(contents: string): string | undefined {
   let bbcodeAttrMatch = contents.match(/\[img\b[^\]]*\bsrc=["']([^"']+)["'][^\]]*\]/i);
   let bbcodeBodyMatch = contents.match(/\[img\]([^[\]]+?)\[\/img\]/i);

@@ -43,8 +43,9 @@ polls public uploads via Data API `playlistItems` (uploads playlist `UC…` →
 require a Discord `channel` (channel ID or thread ID), poll the latest 3
 official `steam_community_announcements` items on the hourly daytime ET cron via
 the `poll` queue, skip items published at or before `createdAt`, deduplicate
-permanently via `steam_news_sent:{appId}:{gid}`, and optionally summarize posts
-with Cloudflare Workers AI (`AI` binding) when `summarize: true`.
+permanently via `steam_news_sent:{appId}:{gid}`, render short posts (≤ 1,000 chars)
+verbatim as Discord Markdown, and summarize longer posts with Cloudflare Workers AI
+(`AI` binding) by default (`summarize: false` opts out).
 
 The daily cron enqueues a WebSub refresh for **active** YouTube channels that
 have not been subscribed in the last 8 days. The queue consumer posts to the

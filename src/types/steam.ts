@@ -26,6 +26,7 @@ export interface SteamNewsItem {
   published: string;
   publishedAt: number;
   imageUrl?: string;
+  tags?: string[];
 }
 
 export interface SteamPollJob {
@@ -44,6 +45,7 @@ export interface SteamNewsApiItem {
   feedname?: string;
   feed_type?: number;
   appid?: number;
+  tags?: string[];
 }
 
 export interface SteamNewsApiResponse {

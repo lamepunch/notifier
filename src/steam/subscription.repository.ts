@@ -61,8 +61,8 @@ export class SteamSubscriptionRepository {
 
   /**
    * Returns the updated record, or null when the app is unknown.
-   * Disabling deletes the field: `summarize` is stored as `true` or absent, never `false`.
-   * Read-modify-write, not atomic.
+   * Summarization defaults to enabled: disabling stores `false`, while enabling
+   * deletes the field. Read-modify-write, not atomic.
    */
   async setSummarize(appId: number, enabled: boolean): Promise<SteamSubscription | null> {
     let existing = await this.get(appId);
@@ -71,8 +71,8 @@ export class SteamSubscriptionRepository {
 
     let record: SteamSubscription = { ...existing };
 
-    if (enabled) record.summarize = true;
-    else delete record.summarize;
+    if (enabled) delete record.summarize;
+    else record.summarize = false;
 
     await this.save(record);
     return record;
@@ -107,7 +107,7 @@ export class SteamSubscriptionRepository {
 
     let shouldSummarize = summarize ?? existing?.summarize;
 
-    if (shouldSummarize === true) record.summarize = true;
+    if (shouldSummarize === false) record.summarize = false;
 
     await this.save(record);
     return record;
