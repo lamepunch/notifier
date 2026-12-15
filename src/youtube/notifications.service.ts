@@ -44,8 +44,11 @@ export class YouTubeNotificationService {
     // sent (tracked in KV).
     let publishedAt = new Date(video.published).getTime();
     let isRecent: boolean = Date.now() - publishedAt < ONE_DAY_IN_MS;
-    let hasAlreadySent: boolean =
-      isSubscribed && isRecent ? await this.subscriptions.hasSentVideo(video.videoId) : false;
+    let hasAlreadySent = false;
+
+    if (isSubscribed && isRecent)
+      hasAlreadySent = await this.subscriptions.hasSentVideo(video.videoId);
+
     let isAccepted: boolean = isSubscribed && isRecent && !hasAlreadySent;
 
     this.logger.info(isAccepted ? "Video accepted, sending notification" : "Video skipped", {

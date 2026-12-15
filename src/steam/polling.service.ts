@@ -8,10 +8,10 @@ import type {
   SteamNewsApiResponse,
   SteamNewsItem,
 } from "@/types/steam";
+import { extractFirstImageUrl } from "@/steam/bbcode";
 
 const STEAM_NEWS_URL = "https://api.steampowered.com/ISteamNews/GetNewsForApp/v2/";
 const STEAM_APPDETAILS_URL = "https://store.steampowered.com/api/appdetails";
-const STEAM_CLAN_IMAGE_BASE = "https://clan.fastly.steamstatic.com/images";
 const STEAM_APP_URL_RE =
   /^(?:https?:\/\/)?(?:store\.steampowered\.com\/(?:(?:feeds\/)?news\/)?app|steamcommunity\.com\/app)\/(\d+)(?:[/?#].*)?$/i;
 
@@ -143,28 +143,4 @@ export class SteamPollingService {
       })
       .sort((a, b) => a.publishedAt - b.publishedAt);
   }
-}
-
-/**
- * Pull the first usable preview image from a Steam post: BBCode/HTML `img` tags
- * first (expanding Steam's `{STEAM_CLAN_IMAGE}` placeholder), falling back to
- * the YouTube thumbnail for `[previewyoutube=...]` embeds.
- */
-function extractFirstImageUrl(contents: string): string | undefined {
-  let bbcodeAttrMatch = contents.match(/\[img\b[^\]]*\bsrc=["']([^"']+)["'][^\]]*\]/i);
-  let bbcodeBodyMatch = contents.match(/\[img\]([^[\]]+?)\[\/img\]/i);
-  let htmlMatch = contents.match(/<img\b[^>]*\bsrc=["']([^"']+)["']/i);
-  let raw = bbcodeAttrMatch?.[1]?.trim() ?? bbcodeBodyMatch?.[1]?.trim() ?? htmlMatch?.[1]?.trim();
-
-  if (raw) {
-    let resolved = raw.replace(/^\{STEAM_CLAN_IMAGE\}/i, STEAM_CLAN_IMAGE_BASE);
-
-    if (/^https?:\/\//i.test(resolved)) return resolved;
-  }
-
-  let youtubeMatch = contents.match(/\[previewyoutube=["']?([\w-]{11})[;"'\]]/i);
-
-  if (youtubeMatch) return `https://i3.ytimg.com/vi/${youtubeMatch[1]}/maxresdefault.jpg`;
-
-  return undefined;
 }

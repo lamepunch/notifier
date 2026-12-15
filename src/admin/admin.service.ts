@@ -91,21 +91,21 @@ export class AdminService {
     let out: Record<string, Record<string, unknown>> = {};
 
     for (let name of names)
-      out[name] =
-        name === "kick"
-          ? Object.fromEntries(
-              (await this.subscriptions.list<Subscription>("kick")).map((record) => [
-                this.subscriptions.key("kick", record.id),
-                record,
-              ]),
-            )
-          : name === "youtube"
-            ? Object.fromEntries(
-                (await this.youtube.list()).map((record) => [this.youtube.key(record.id), record]),
-              )
-            : Object.fromEntries(
-                (await this.steam.list()).map((record) => [this.steam.key(record.id), record]),
-              );
+      if (name === "kick")
+        out[name] = Object.fromEntries(
+          (await this.subscriptions.list<Subscription>("kick")).map((record) => [
+            this.subscriptions.key("kick", record.id),
+            record,
+          ]),
+        );
+      else if (name === "youtube")
+        out[name] = Object.fromEntries(
+          (await this.youtube.list()).map((record) => [this.youtube.key(record.id), record]),
+        );
+      else
+        out[name] = Object.fromEntries(
+          (await this.steam.list()).map((record) => [this.steam.key(record.id), record]),
+        );
 
     return out;
   }
@@ -347,9 +347,9 @@ async function lookupByAlias(
   alias: string,
   youtubeToken?: string,
 ): Promise<LookupResult> {
-  return provider === "kick"
-    ? { provider, record: await lookupKick(alias) }
-    : { provider, record: await lookupYouTube(alias, youtubeToken) };
+  if (provider === "kick") return { provider, record: await lookupKick(alias) };
+
+  return { provider, record: await lookupYouTube(alias, youtubeToken) };
 }
 
 async function upsertKick(
@@ -432,14 +432,17 @@ async function lookupYouTube(alias: string, youtubeToken?: string): Promise<YouT
   if (!item?.id || !item.snippet) throw new HttpException(404, `No YouTube channel for ${alias}`);
 
   let customUrl = item.snippet.customUrl;
+  let channelUrl = `https://www.youtube.com/channel/${item.id}`;
+
+  if (customUrl)
+    channelUrl = customUrl.startsWith("http")
+      ? customUrl
+      : `https://www.youtube.com/${customUrl.replace(/^\//, "")}`;
+
   let record: YouTubeRecord = {
     id: item.id,
     name: item.snippet.title || target.handle || item.id,
-    url: customUrl
-      ? customUrl.startsWith("http")
-        ? customUrl
-        : `https://www.youtube.com/${customUrl.replace(/^\//, "")}`
-      : `https://www.youtube.com/channel/${item.id}`,
+    url: channelUrl,
     active: true,
   };
   let icon =

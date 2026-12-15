@@ -1,19 +1,21 @@
 import { Controller, Get, Post, type RouterContext } from "stratal/router";
 import { inject } from "stratal/di";
 import { HttpException } from "stratal/errors";
-import { z } from "stratal/validation";
+import { z } from "zod/mini";
 import { WebSubService } from "@/youtube/websub.service";
 
 const webSubVerification = z
   .object({
     "hub.mode": z.enum(["subscribe", "unsubscribe"]),
     "hub.topic": z.url(),
-    "hub.challenge": z.string().min(1),
-    "hub.lease_seconds": z.string().regex(/^\d+$/).optional(),
+    "hub.challenge": z.string().check(z.minLength(1)),
+    "hub.lease_seconds": z.optional(z.string().check(z.regex(/^\d+$/))),
   })
-  .refine(
-    (query) => query["hub.mode"] !== "subscribe" || query["hub.lease_seconds"] !== undefined,
-    { message: "hub.lease_seconds is required when subscribing" },
+  .check(
+    z.refine(
+      (query) => query["hub.mode"] !== "subscribe" || query["hub.lease_seconds"] !== undefined,
+      "hub.lease_seconds is required when subscribing",
+    ),
   );
 
 @Controller("/webhooks/youtube")

@@ -1,17 +1,19 @@
-import { z, type infer as Infer } from "stratal/validation";
+import { z, type infer as Infer } from "zod/mini";
 import { inject } from "stratal/di";
 import { Controller, Delete, Get, Post, Put, type RouterContext } from "stratal/router";
 import { AdminService } from "@/admin/admin.service";
 
+const nonEmptyTrimmedString = () => z.string().check(z.trim(), z.minLength(1));
+
 const addSubscriptionBody = z.object({
-  alias: z.string().trim().min(1),
-  channel: z.string().trim().min(1).optional(),
-  summarize: z.boolean().optional(),
+  alias: nonEmptyTrimmedString(),
+  channel: z.optional(nonEmptyTrimmedString()),
+  summarize: z.optional(z.boolean()),
 });
 
 const postVideoBody = z.object({
-  channel: z.string().trim().min(1).optional(),
-  membersOnly: z.boolean().optional(),
+  channel: z.optional(nonEmptyTrimmedString()),
+  membersOnly: z.optional(z.boolean()),
 });
 
 const pollSubscriptionBody = z.object({
@@ -27,7 +29,7 @@ const summarizeSubscriptionBody = z.object({
 });
 
 const setChannelBody = z.object({
-  channelId: z.string().trim().min(1),
+  channelId: nonEmptyTrimmedString(),
 });
 
 @Controller("/admin", { security: ["bearerAuth"] })

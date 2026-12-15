@@ -1,11 +1,17 @@
+import {
+  ButtonStyle,
+  ComponentType,
+  type RESTPostAPIChannelMessageJSONBody,
+} from "discord-api-types/v10";
 import type { StratalEnv } from "stratal";
 import { DI_TOKENS, Transient, inject } from "stratal/di";
 import { LOGGER_TOKENS } from "stratal/logger";
 import type { LoggerService } from "stratal/logger";
-import { z } from "stratal/validation";
+import { z } from "zod/mini";
 
 import type { SteamNewsItem, SteamSubscription } from "@/types/steam";
 import { DiscordService } from "@/discord/discord.service";
+import { extractEmbeddedLinks, formatSteamMarkdown } from "@/steam/bbcode";
 import { SteamSubscriptionRepository } from "@/steam/subscription.repository";
 
 const STEAM_EMBED_COLOR = 6_734_068;
@@ -27,7 +33,70 @@ const clefResultSchema = z.object({
   }),
 });
 
+const summaryResultSchema = z.object({
+  summary: z.string(),
+  buttons: z.array(
+    z.object({
+      url: z.string(),
+      label: z.string(),
+    }),
+  ),
+});
+
 type SteamNewsCategory = z.infer<typeof clefResultSchema>["answers"]["category"]["choice"];
+
+interface SteamActionButton {
+  label: string;
+  url: string;
+}
+
+interface SteamSummaryResult {
+  description?: string;
+  buttons?: SteamActionButton[];
+}
+
+const STEAM_SUMMARY_RESPONSE_FORMAT = {
+  type: "json_schema" as const,
+  json_schema: {
+    name: "steam_news_summary",
+    strict: true,
+    schema: {
+      type: "object",
+      properties: {
+        summary: {
+          type: "string",
+          description: "Concise Discord Markdown bullet-point summary of the Steam announcement.",
+        },
+        buttons: {
+          type: "array",
+          description:
+            "0 to 3 link buttons for primary calls-to-action from the post (store page, DLC, sale, livestream, trailer, playtest, survey, drops/quests). Empty array when there is no clear call-to-action.",
+          items: {
+            type: "object",
+            properties: {
+              url: {
+                type: "string",
+                description: "Destination URL for the button.",
+              },
+              label: {
+                type: "string",
+                description:
+                  "Short action-oriented button label under 40 characters (for example, 'Watch on Twitch', 'View DLC on Steam', 'Watch Trailer', 'Take Survey').",
+              },
+            },
+            required: ["url", "label"],
+            additionalProperties: false,
+          },
+        },
+      },
+      required: ["summary", "buttons"],
+      additionalProperties: false,
+    },
+  },
+};
+
+const STEAM_BUTTONS_PROMPT =
+  "Return JSON with `summary` and `buttons`. Put the Discord Markdown bullet points in `summary`. Add 1 to 3 entries in `buttons` only when the post specifically directs readers to a primary call-to-action—such as buying or viewing a new DLC, expansion, bundle, or sale, watching a livestream or trailer (e.g. Twitch or YouTube), claiming drops or quests, joining a playtest, taking a survey, or reading an external changelog. Ignore boilerplate social/community footer links (such as generic Twitter, Discord, Instagram, or TikTok links) and ignore the base game store page unless the game itself is on sale or launching; return an empty `buttons` array when there is no clear call-to-action. Keep each `label` short and action-oriented (under 40 characters, e.g. `Watch on Twitch`, `View DLC on Steam`, `Watch Trailer`).";
 
 const STEAM_CATEGORY_LABELS: Readonly<Record<SteamNewsCategory, string>> = {
   patch_notes: "Patch Notes",
@@ -91,32 +160,40 @@ export class SteamNotificationService {
     let markdown = formatSteamMarkdown(item.contents);
     let category = await this.classifyNews(item, sub.name, markdown);
     let description: string | undefined;
+    let buttons: SteamActionButton[] | undefined;
 
     if (markdown)
-      if (markdown.length <= MAX_VERBATIM_CHARS) description = markdown;
-      else if (sub.summarize !== false)
-        description = await this.summarizeNews(item, sub.name, markdown, category);
+      if (markdown.length <= MAX_VERBATIM_CHARS) {
+        description = markdown;
+      } else if (sub.summarize !== false) {
+        let summarized = await this.summarizeNews(item, sub, markdown, category);
+
+        description = summarized.description;
+        buttons = summarized.buttons;
+      }
 
     let postType = category ? STEAM_CATEGORY_LABELS[category] : undefined;
-    let discordMessage = await this.sendSteamNews(item, sub, description, postType);
+    let discordMessage = await this.sendSteamNews(item, sub, description, postType, buttons);
 
     if (discordMessage) await this.subscriptions.markNewsSent(sub.id, item.gid, item.published);
   }
 
   /**
    * Post a Steam news embed to Discord, falling back to the app's `headerImage`
-   * when the post has no embedded image. Returns `{ channelId, messageId }`, or
-   * undefined if Discord rejected the request.
+   * when the post has no embedded image. Optionally attaches link buttons below
+   * the embed. Returns `{ channelId, messageId }`, or undefined if Discord
+   * rejected the request.
    */
   async sendSteamNews(
     item: SteamNewsItem,
     sub: SteamSubscription,
     description?: string,
     postType?: string,
+    buttons?: SteamActionButton[],
   ) {
     let imageUrl = item.imageUrl ?? sub.headerImage;
     let authorName = postType ?? DEFAULT_STEAM_POST_TYPE;
-    let message = {
+    let message: RESTPostAPIChannelMessageJSONBody = {
       content: `:newspaper: New Steam news for **${sub.name}**!`,
       embeds: [
         {
@@ -134,6 +211,21 @@ export class SteamNotificationService {
           color: STEAM_EMBED_COLOR,
         },
       ],
+      ...(buttons && buttons.length > 0
+        ? {
+            components: [
+              {
+                type: ComponentType.ActionRow,
+                components: buttons.slice(0, 5).map((button) => ({
+                  type: ComponentType.Button,
+                  style: ButtonStyle.Link,
+                  label: truncate(button.label, 80),
+                  url: button.url,
+                })),
+              },
+            ],
+          }
+        : {}),
     };
 
     this.logger.info("Steam Discord message constructed", {
@@ -141,6 +233,7 @@ export class SteamNotificationService {
       gid: item.gid,
       postType: authorName,
       hasDescription: Boolean(description),
+      ...(buttons && buttons.length > 0 ? { buttons } : {}),
     });
 
     let sent = await this.discord.sendMessage("steam", message, sub.channel);
@@ -157,17 +250,29 @@ export class SteamNotificationService {
 
   /**
    * Generate a concise Discord Markdown bullet summary for a long Steam post,
-   * tailored to its classified category. Returns undefined on error so the
-   * Discord post still goes out without a description.
+   * tailored to its classified category, and pick relevant call-to-action link
+   * buttons (store pages, livestreams, trailers, surveys, etc.). Returns an
+   * empty result on error so the Discord post still goes out.
    */
   private async summarizeNews(
     item: SteamNewsItem,
-    appName: string,
+    sub: SteamSubscription,
     markdown: string,
     category?: SteamNewsCategory,
-  ): Promise<string | undefined> {
+  ): Promise<SteamSummaryResult> {
     let truncatedInput = truncate(markdown, MAX_AI_INPUT_CHARS);
-    let systemPrompt = STEAM_SUMMARY_PROMPTS[category ?? "community"];
+    let extraLinks =
+      markdown.length > MAX_AI_INPUT_CHARS
+        ? extractEmbeddedLinks(item.contents).filter((url) => !truncatedInput.includes(url))
+        : [];
+    let headerLines = [
+      `Game: ${sub.name}`,
+      `Store page: ${sub.url}`,
+      `Title: ${item.title}`,
+      ...(extraLinks.length > 0 ? [`Additional links: ${extraLinks.join(", ")}`] : []),
+    ];
+    let userContent = `${headerLines.join("\n")}\n\n${truncatedInput}`;
+    let systemPrompt = `${STEAM_SUMMARY_PROMPTS[category ?? "community"]} ${STEAM_BUTTONS_PROMPT}`;
 
     try {
       let result = await this.env.AI.run(STEAM_AI_MODEL, {
@@ -178,23 +283,54 @@ export class SteamNotificationService {
           },
           {
             role: "user",
-            content: `Game: ${appName}\nTitle: ${item.title}\n\n${truncatedInput}`,
+            content: userContent,
           },
         ],
-        max_tokens: 350,
+        max_tokens: 550,
         temperature: 0.2,
         chat_template_kwargs: { enable_thinking: false },
+        response_format: STEAM_SUMMARY_RESPONSE_FORMAT,
       });
-      let text = result.choices[0]?.message.content?.trim() ?? "";
+      let rawContent = result.choices[0]?.message.content?.trim() ?? "";
 
-      return text || undefined;
+      if (!rawContent) return {};
+
+      let rawJson: unknown;
+
+      try {
+        rawJson = JSON.parse(rawContent);
+      } catch {
+        this.logger.warn("Steam Workers AI summary was not valid JSON; posting without summary", {
+          appId: item.appId,
+          gid: item.gid,
+        });
+        return {};
+      }
+
+      let parsed = summaryResultSchema.safeParse(rawJson);
+
+      if (!parsed.success) {
+        this.logger.warn("Unexpected Steam Workers AI summary response", {
+          appId: item.appId,
+          gid: item.gid,
+        });
+        return {};
+      }
+
+      let description = parsed.data.summary.trim() || undefined;
+      let buttons = sanitizeButtons(parsed.data.buttons);
+
+      return {
+        description,
+        ...(buttons.length > 0 ? { buttons } : {}),
+      };
     } catch (error) {
       this.logger.warn("Steam Workers AI summarization failed; posting without summary", {
         appId: item.appId,
         gid: item.gid,
         error: error instanceof Error ? error.message : String(error),
       });
-      return undefined;
+      return {};
     }
   }
 
@@ -277,84 +413,40 @@ export class SteamNotificationService {
 }
 
 /**
- * Convert Steam announcement BBCode/HTML to clean Discord Markdown while
- * stripping embedded media (already surfaced via `embed.image`).
+ * Filter model-returned buttons down to well-formed, deduplicated HTTP(S) link
+ * buttons within Discord's limits.
  */
-function formatSteamMarkdown(raw: string): string {
-  return raw
-    .replace(/\[img\b[^\]]*\][\s\S]*?\[\/img\]/gi, "")
-    .replace(/\[previewyoutube=[^\]]*\][\s\S]*?\[\/previewyoutube\]/gi, "")
-    .replace(
-      /\[url=(?:"([^"]+)"|'([^']+)'|([^\]]+))\]([\s\S]*?)\[\/url\]/gi,
-      (
-        _match,
-        dq: string | undefined,
-        sq: string | undefined,
-        bare: string | undefined,
-        label: string,
-      ) => {
-        let href = (dq ?? sq ?? bare ?? "").trim();
-        let text = label.trim();
+function sanitizeButtons(rawButtons: SteamActionButton[]): SteamActionButton[] {
+  let seen = new Set<string>();
+  let buttons: SteamActionButton[] = [];
 
-        if (!text) return href;
+  for (let button of rawButtons) {
+    let rawUrl = button.url.trim();
+    let parsed: URL;
 
-        if (/^https?:\/\//i.test(href) && text !== href && !text.includes("\n"))
-          return `[${text}](${href})`;
+    try {
+      parsed = new URL(rawUrl);
+    } catch {
+      continue;
+    }
 
-        return text;
-      },
-    )
-    .replace(/\[b\]([\s\S]*?)\[\/b\]/gi, (_m, text: string) => wrapInline("**", text))
-    .replace(/\[i\]([\s\S]*?)\[\/i\]/gi, (_m, text: string) => wrapInline("*", text))
-    .replace(/\[u\]([\s\S]*?)\[\/u\]/gi, (_m, text: string) => wrapInline("__", text))
-    .replace(/\[strike\]([\s\S]*?)\[\/strike\]/gi, (_m, text: string) => wrapInline("~~", text))
-    .replace(/\[spoiler\]([\s\S]*?)\[\/spoiler\]/gi, (_m, text: string) => wrapInline("||", text))
-    .replace(/\[h[1-3]\]([\s\S]*?)\[\/h[1-3]\]/gi, (_m, text: string) => {
-      let heading = text.trim();
+    if ((parsed.protocol !== "http:" && parsed.protocol !== "https:") || rawUrl.length > 512)
+      continue;
 
-      return heading ? `\n\n### ${heading}\n\n` : "\n";
-    })
-    .replace(/\[h[4-6]\]([\s\S]*?)\[\/h[4-6]\]/gi, (_m, text: string) => {
-      let heading = text.trim();
+    let key = `${parsed.origin.toLowerCase()}${parsed.pathname.replace(/\/+$/, "")}${parsed.search}`;
 
-      return heading ? `\n\n**${heading}**\n\n` : "\n";
-    })
-    .replace(/\[\*\]\s*(?:\[p\]\s*)?/gi, "\n- ")
-    .replace(/\[\/p\]\s*\[\/\*\]/gi, "")
-    .replace(/\[\/\*\]/gi, "")
-    .replace(/\[\/?(?:list|olist)\]/gi, "\n")
-    .replace(/\[\/p\]\s*\[p\]/gi, "\n\n")
-    .replace(/\[\/?p\]/gi, "\n\n")
-    .replace(
-      /\[\/?(?:noparse|code|quote|table|tr|th|td|hr|expand|carousel|dynamiclink)[^\]]*\]/gi,
-      "\n",
-    )
-    .replace(/<br\s*\/?>/gi, "\n")
-    .replace(/<\/(?:p|div|li|h[1-6]|tr)>/gi, "\n")
-    .replace(/<[^>]+>/g, " ")
-    .replace(/&nbsp;|\u00a0/gi, " ")
-    .replace(/&amp;/gi, "&")
-    .replace(/&lt;/gi, "<")
-    .replace(/&gt;/gi, ">")
-    .replace(/&quot;/gi, '"')
-    .replace(/&#39;|&apos;/gi, "'")
-    .replace(/[ \t]+\n/g, "\n")
-    .replace(/\n[ \t]+/g, "\n")
-    .replace(/\n{2,}(- )/g, "\n$1")
-    .replace(/\n{3,}/g, "\n\n")
-    .replace(/[ \t]{2,}/g, " ")
-    .trim();
-}
+    if (seen.has(key)) continue;
 
-function wrapInline(marker: string, text: string): string {
-  let trimmed = text.trim();
+    seen.add(key);
 
-  if (!trimmed) return "";
+    let label = button.label.trim() || parsed.hostname.replace(/^www\./, "");
 
-  let leading = text.startsWith(" ") ? " " : "";
-  let trailing = text.endsWith(" ") ? " " : "";
+    buttons.push({ url: parsed.toString(), label });
 
-  return `${leading}${marker}${trimmed}${marker}${trailing}`;
+    if (buttons.length >= 3) break;
+  }
+
+  return buttons;
 }
 
 function truncate(text: string, maxLength: number): string {

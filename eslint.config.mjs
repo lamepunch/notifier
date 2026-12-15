@@ -15,6 +15,14 @@ export default tseslint.config(
       // No braces around a single-statement body, unless another branch of the same if/else needs them.
       curly: ["error", "multi", "consistent"],
       eqeqeq: ["error", "always"],
+      "no-nested-ternary": "error",
+      "no-restricted-syntax": [
+        "error",
+        {
+          selector: "ConditionalExpression AwaitExpression",
+          message: "Use an if statement instead of await inside a ternary expression.",
+        },
+      ],
       "@typescript-eslint/no-explicit-any": "error",
       // Keeps --fix output on its own lines with consistent indentation.
       "@stylistic/brace-style": ["error", "1tbs"],

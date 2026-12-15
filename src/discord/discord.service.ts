@@ -2,6 +2,7 @@ import { DI_TOKENS, Transient, inject } from "stratal/di";
 import type { StratalEnv } from "stratal";
 import { LOGGER_TOKENS } from "stratal/logger";
 import type { LoggerService } from "stratal/logger";
+import type { RESTPostAPIChannelMessageJSONBody } from "discord-api-types/v10";
 
 import type { Provider } from "@/types";
 import { ChannelAliasRepository } from "@/discord/channel-alias.repository";
@@ -17,7 +18,7 @@ export class DiscordService {
   /** Returns where the message was posted, or undefined if Discord rejected it. */
   async sendMessage(
     provider: Provider,
-    message: unknown,
+    message: RESTPostAPIChannelMessageJSONBody,
     channel?: string,
   ): Promise<{ channelId: string; messageId: string } | undefined> {
     let resolvedChannelId: string | undefined;
@@ -31,13 +32,10 @@ export class DiscordService {
       }
 
       resolvedChannelId = resolved;
-    } else {
-      resolvedChannelId =
-        provider === "kick"
-          ? this.env.DISCORD_DEFAULT_CHANNEL
-          : provider === "youtube"
-            ? this.env.DISCORD_DEFAULT_YOUTUBE_CHANNEL
-            : undefined;
+    } else if (provider === "kick") {
+      resolvedChannelId = this.env.DISCORD_DEFAULT_CHANNEL;
+    } else if (provider === "youtube") {
+      resolvedChannelId = this.env.DISCORD_DEFAULT_YOUTUBE_CHANNEL;
     }
 
     if (!resolvedChannelId) throw new Error(`No Discord channel configured for ${provider}`);
