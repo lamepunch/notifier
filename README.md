@@ -50,8 +50,8 @@ verbatim as Discord Markdown, and summarize longer posts with Cloudflare Workers
 The daily cron enqueues a WebSub refresh for **active** YouTube channels that
 have not been subscribed in the last 8 days. The queue consumer posts to the
 hub and stores `lastSubscribedAt` on success. A failed subscribe immediately
-enables `polling`; the poll cron then enqueues polling hourly from 8 AM to
-11 PM ET (9 AM to midnight during daylight saving time) while the flag remains
+enables `polling`; the poll cron then enqueues polling hourly at :30 from 8:30 AM
+to 11:30 PM ET (9:30 AM to 12:30 AM during daylight saving time) while the flag remains
 enabled. Polling shares WebSub's notify path (active + published in the
 last 24h + `youtube_video_sent:{videoId}` unset). `polling` clears when
 the hub sends a feed POST for an active subscription, not when the hub accepts
