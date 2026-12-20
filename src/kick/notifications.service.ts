@@ -1,42 +1,28 @@
-import { inject } from "stratal/di";
+import { Transient, inject } from "stratal/di";
 import { LOGGER_TOKENS } from "stratal/logger";
 import type { LoggerService } from "stratal/logger";
-import { Controller, Post, type RouterContext } from "stratal/router";
-
-import type { LivestreamStatusUpdated, Subscription } from "@/types";
 
 import { DiscordService } from "@/discord/discord.service";
-import { SubscriptionsService } from "@/subscriptions";
+import { KickSubscriptionRepository } from "@/kick/subscription.repository";
+import type { LivestreamStatusUpdated } from "@/types/kick";
 
 const KICK_EMBED_COLOR = 1_752_220;
 
-@Controller("/webhooks/kick")
-export class KickWebhooksController {
+@Transient()
+export class KickNotificationService {
   constructor(
     @inject(DiscordService) private readonly discord: DiscordService,
-    @inject(SubscriptionsService) private readonly subscriptions: SubscriptionsService,
+    @inject(KickSubscriptionRepository) private readonly subscriptions: KickSubscriptionRepository,
     @inject(LOGGER_TOKENS.LoggerService) private readonly logger: LoggerService,
   ) {}
 
-  @Post("/")
-  async notify(ctx: RouterContext): Promise<Response> {
-    // @TODO: verify webhook signature
-    if (ctx.header("Kick-Event-Type") === "livestream.status.updated") {
-      let data = await ctx.c.req.json<LivestreamStatusUpdated>();
-
-      if (data.is_live) ctx.c.executionCtx.waitUntil(this.processWebhook(data));
-    }
-
-    return ctx.c.body(null, 200);
-  }
-
-  private async processWebhook(data: LivestreamStatusUpdated): Promise<void> {
+  async notifyLive(data: LivestreamStatusUpdated): Promise<void> {
     let { broadcaster, title } = data;
     let userId = broadcaster.user_id;
     let slug = broadcaster.channel_slug;
 
     let url = `https://kick.com/${slug}`;
-    let sub = await this.subscriptions.get<Subscription>("kick", userId);
+    let sub = await this.subscriptions.get(userId);
 
     // If sub doesn't exist or is inactive, stop processing webhook early
     if (!sub || !sub.active) {

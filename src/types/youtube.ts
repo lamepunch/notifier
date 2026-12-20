@@ -11,11 +11,6 @@ export interface YouTubeSubscription {
   pollingMembers?: boolean;
 }
 
-export interface YouTubeLookup {
-  provider: "youtube";
-  record: YouTubeSubscription;
-}
-
 export interface YouTubeVideo {
   videoId: string;
   title: string;

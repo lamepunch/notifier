@@ -1,5 +1,13 @@
 const STEAM_CLAN_IMAGE_BASE = "https://clan.fastly.steamstatic.com/images";
 
+const HTTP_URL_RE = /^https?:\/\//i;
+const DYNAMIC_LINK_RE = /\[dynamiclink\b[^\]]*\bhref=(?:"([^"]+)"|'([^']+)'|([^\s\]]+))[^\]]*\]/gi;
+const DYNAMIC_LINK_WITH_CLOSE_RE =
+  /\[dynamiclink\b[^\]]*\bhref=(?:"([^"]+)"|'([^']+)'|([^\s\]]+))[^\]]*\](?:\[\/dynamiclink\])?/gi;
+const PREVIEW_YOUTUBE_RE = /\[previewyoutube=["']?([\w-]{11})[^\]]*\]/gi;
+const PREVIEW_YOUTUBE_WITH_CLOSE_RE =
+  /\[previewyoutube=["']?([\w-]{11})[^\]]*\](?:\[\/previewyoutube\])?/gi;
+
 const INLINE_BBCODE: ReadonlyArray<readonly [string, string]> = [
   ["b", "**"],
   ["i", "*"],
@@ -23,82 +31,12 @@ const HTML_ENTITIES: Readonly<Record<string, string>> = {
  * stripping embedded media (already surfaced via `embed.image`).
  */
 export function formatSteamMarkdown(raw: string): string {
-  let text = raw
-    .replace(/\[img\b[^\]]*\][\s\S]*?\[\/img\]/gi, "")
-    .replace(
-      /\[previewyoutube=["']?([\w-]{11})[^\]]*\](?:\[\/previewyoutube\])?/gi,
-      (_m, id: string) => `\n[Watch on YouTube](https://www.youtube.com/watch?v=${id})\n`,
-    )
-    .replace(
-      /\[dynamiclink\b[^\]]*\bhref=(?:"([^"]+)"|'([^']+)'|([^\s\]]+))[^\]]*\](?:\[\/dynamiclink\])?/gi,
-      (_m, dq?: string, sq?: string, bare?: string) =>
-        `\n${unwrapLinkFilter(dq ?? sq ?? bare ?? "")}\n`,
-    )
-    .replace(
-      /\[url=(?:"([^"]+)"|'([^']+)'|([^\]]+))\]([\s\S]*?)\[\/url\]/gi,
-      (
-        _m,
-        dq: string | undefined,
-        sq: string | undefined,
-        bare: string | undefined,
-        label: string,
-      ) => formatLink(dq ?? sq ?? bare ?? "", label),
-    );
+  let text = replaceMediaAndLinks(raw);
 
-  for (let [tag, marker] of INLINE_BBCODE)
-    text = text.replace(
-      new RegExp(`\\[${tag}\\]([\\s\\S]*?)\\[\\/${tag}\\]`, "gi"),
-      (_m, inner: string) => wrapInline(marker, inner),
-    );
-
-  text = text
-    .replace(/\[h([1-6])\]([\s\S]*?)\[\/h\1\]/gi, (_m, level: string, inner: string) => {
-      let heading = inner.trim();
-
-      if (!heading) return "\n";
-
-      return Number(level) <= 3 ? `\n\n### ${heading}\n\n` : `\n\n**${heading}**\n\n`;
-    })
-    .replace(/\[\*\]\s*(?:\[p\]\s*)?/gi, "\n- ")
-    .replace(/\[\/p\]\s*\[\/\*\]|\[\/\*\]/gi, "")
-    .replace(/\[\/?(?:list|olist|p)\]/gi, "\n\n");
-
-  let closingTags = new Set(
-    [...text.matchAll(/\[\/([a-z][a-z0-9_-]*)\]/gi)].map((m) => m[1].toLowerCase()),
-  );
-
-  return text
-    .replace(
-      /\[(\/?)([a-z][a-z0-9_-]*)((?:=|\s+[a-z][a-z0-9_-]*=)[^\]]*)?\](?!\()/gi,
-      (match, slash: string, name: string, attrs?: string) => {
-        let lower = name.toLowerCase();
-
-        if (slash || attrs || lower === "hr" || closingTags.has(lower)) return "\n";
-
-        return match;
-      },
-    )
-    .replace(
-      /<a\b[^>]*\bhref=(?:"([^"]+)"|'([^']+)'|([^\s>]+))[^>]*>([\s\S]*?)<\/a>/gi,
-      (
-        _m,
-        dq: string | undefined,
-        sq: string | undefined,
-        bare: string | undefined,
-        label: string,
-      ) => formatLink(dq ?? sq ?? bare ?? "", label),
-    )
-    .replace(/<br\s*\/?>|<\/(?:p|div|li|h[1-6]|tr)>/gi, "\n")
-    .replace(/<[^>]+>/g, " ")
-    .replace(/&(nbsp|amp|lt|gt|quot|#39|apos);|\u00a0/gi, (_m, name?: string) =>
-      name ? HTML_ENTITIES[name.toLowerCase()] : " ",
-    )
-    .replace(/[ \t]+\n/g, "\n")
-    .replace(/\n[ \t]+/g, "\n")
-    .replace(/\n{2,}(- )/g, "\n$1")
-    .replace(/\n{3,}/g, "\n\n")
-    .replace(/[ \t]{2,}/g, " ")
-    .trim();
+  text = convertBbcodeFormatting(text);
+  text = stripRemainingBbcode(text);
+  text = convertHtmlAndEntities(text);
+  return normalizeWhitespace(text);
 }
 
 /**
@@ -115,7 +53,7 @@ export function extractFirstImageUrl(contents: string): string | undefined {
   if (raw) {
     let resolved = raw.replace(/^\{STEAM_CLAN_IMAGE\}/i, STEAM_CLAN_IMAGE_BASE);
 
-    if (/^https?:\/\//i.test(resolved)) return resolved;
+    if (HTTP_URL_RE.test(resolved)) return resolved;
   }
 
   let youtubeMatch = contents.match(/\[previewyoutube=["']?([\w-]{11})[;"'\]]/i);
@@ -132,18 +70,108 @@ export function extractFirstImageUrl(contents: string): string | undefined {
 export function extractEmbeddedLinks(contents: string): string[] {
   let links = new Set<string>();
 
-  for (let match of contents.matchAll(
-    /\[dynamiclink\b[^\]]*\bhref=(?:"([^"]+)"|'([^']+)'|([^\s\]]+))[^\]]*\]/gi,
-  )) {
+  for (let match of contents.matchAll(DYNAMIC_LINK_RE)) {
     let href = unwrapLinkFilter(match[1] ?? match[2] ?? match[3] ?? "");
 
-    if (/^https?:\/\//i.test(href)) links.add(href);
+    if (HTTP_URL_RE.test(href)) links.add(href);
   }
 
-  for (let match of contents.matchAll(/\[previewyoutube=["']?([\w-]{11})[^\]]*\]/gi))
+  for (let match of contents.matchAll(PREVIEW_YOUTUBE_RE))
     links.add(`https://www.youtube.com/watch?v=${match[1]}`);
 
   return [...links];
+}
+
+function replaceMediaAndLinks(raw: string): string {
+  return raw
+    .replace(/\[img\b[^\]]*\][\s\S]*?\[\/img\]/gi, "")
+    .replace(
+      PREVIEW_YOUTUBE_WITH_CLOSE_RE,
+      (_m, id: string) => `\n[Watch on YouTube](https://www.youtube.com/watch?v=${id})\n`,
+    )
+    .replace(
+      DYNAMIC_LINK_WITH_CLOSE_RE,
+      (_m, dq?: string, sq?: string, bare?: string) =>
+        `\n${unwrapLinkFilter(dq ?? sq ?? bare ?? "")}\n`,
+    )
+    .replace(
+      /\[url=(?:"([^"]+)"|'([^']+)'|([^\]]+))\]([\s\S]*?)\[\/url\]/gi,
+      (
+        _m,
+        dq: string | undefined,
+        sq: string | undefined,
+        bare: string | undefined,
+        label: string,
+      ) => formatLink(dq ?? sq ?? bare ?? "", label),
+    );
+}
+
+function convertBbcodeFormatting(input: string): string {
+  let text = input;
+
+  for (let [tag, marker] of INLINE_BBCODE)
+    text = text.replace(
+      new RegExp(`\\[${tag}\\]([\\s\\S]*?)\\[\\/${tag}\\]`, "gi"),
+      (_m, inner: string) => wrapInline(marker, inner),
+    );
+
+  return text
+    .replace(/\[h([1-6])\]([\s\S]*?)\[\/h\1\]/gi, (_m, level: string, inner: string) => {
+      let heading = inner.trim();
+
+      if (!heading) return "\n";
+
+      return Number(level) <= 3 ? `\n\n### ${heading}\n\n` : `\n\n**${heading}**\n\n`;
+    })
+    .replace(/\[\*\]\s*(?:\[p\]\s*)?/gi, "\n- ")
+    .replace(/\[\/p\]\s*\[\/\*\]|\[\/\*\]/gi, "")
+    .replace(/\[\/?(?:list|olist|p)\]/gi, "\n\n");
+}
+
+function stripRemainingBbcode(text: string): string {
+  let closingTags = new Set(
+    [...text.matchAll(/\[\/([a-z][a-z0-9_-]*)\]/gi)].map((m) => m[1].toLowerCase()),
+  );
+
+  return text.replace(
+    /\[(\/?)([a-z][a-z0-9_-]*)((?:=|\s+[a-z][a-z0-9_-]*=)[^\]]*)?\](?!\()/gi,
+    (match, slash: string, name: string, attrs?: string) => {
+      let lower = name.toLowerCase();
+
+      if (slash || attrs || lower === "hr" || closingTags.has(lower)) return "\n";
+
+      return match;
+    },
+  );
+}
+
+function convertHtmlAndEntities(text: string): string {
+  return text
+    .replace(
+      /<a\b[^>]*\bhref=(?:"([^"]+)"|'([^']+)'|([^\s>]+))[^>]*>([\s\S]*?)<\/a>/gi,
+      (
+        _m,
+        dq: string | undefined,
+        sq: string | undefined,
+        bare: string | undefined,
+        label: string,
+      ) => formatLink(dq ?? sq ?? bare ?? "", label),
+    )
+    .replace(/<br\s*\/?>|<\/(?:p|div|li|h[1-6]|tr)>/gi, "\n")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&(nbsp|amp|lt|gt|quot|#39|apos);|\u00a0/gi, (_m, name?: string) =>
+      name ? HTML_ENTITIES[name.toLowerCase()] : " ",
+    );
+}
+
+function normalizeWhitespace(text: string): string {
+  return text
+    .replace(/[ \t]+\n/g, "\n")
+    .replace(/\n[ \t]+/g, "\n")
+    .replace(/\n{2,}(- )/g, "\n$1")
+    .replace(/\n{3,}/g, "\n\n")
+    .replace(/[ \t]{2,}/g, " ")
+    .trim();
 }
 
 function formatLink(rawHref: string, rawLabel: string): string {
@@ -152,8 +180,7 @@ function formatLink(rawHref: string, rawLabel: string): string {
 
   if (!text) return href;
 
-  if (/^https?:\/\//i.test(href) && text !== href && !text.includes("\n"))
-    return `[${text}](${href})`;
+  if (HTTP_URL_RE.test(href) && text !== href && !text.includes("\n")) return `[${text}](${href})`;
 
   return text;
 }
@@ -167,7 +194,7 @@ function unwrapLinkFilter(rawHref: string): string {
     let parsed = new URL(href);
     let target = parsed.searchParams.get("u") ?? parsed.searchParams.get("url");
 
-    if (target && /^https?:\/\//i.test(target)) return target;
+    if (target && HTTP_URL_RE.test(target)) return target;
   } catch {
     // Keep original href if malformed.
   }

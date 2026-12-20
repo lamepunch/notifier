@@ -16,7 +16,7 @@ const STEAM_APP_URL_RE =
   /^(?:https?:\/\/)?(?:store\.steampowered\.com\/(?:(?:feeds\/)?news\/)?app|steamcommunity\.com\/app)\/(\d+)(?:[/?#].*)?$/i;
 
 @Transient()
-export class SteamPollingService {
+export class SteamApiService {
   parseAppId(alias: string): number {
     let value = alias.trim();
     let match = value.match(STEAM_APP_URL_RE);

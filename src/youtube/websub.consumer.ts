@@ -1,9 +1,8 @@
 import { Transient, inject } from "stratal/di";
-import { LOGGER_TOKENS } from "stratal/logger";
-import type { LoggerService } from "stratal/logger";
-import { InjectQueue } from "stratal/queue";
-import type { IQueueConsumer, IQueueSender, QueueMessage } from "stratal/queue";
+import type { IQueueConsumer, QueueMessage } from "stratal/queue";
+
 import type { WebSubJob } from "@/types/youtube";
+import { YouTubePollEnqueueJob } from "@/youtube/jobs/poll-enqueue.job";
 import { YouTubeSubscriptionRepository } from "@/youtube/subscription.repository";
 import { WebSubService } from "@/youtube/websub.service";
 
@@ -12,13 +11,11 @@ export class WebSubConsumer implements IQueueConsumer<WebSubJob> {
   readonly messageTypes = ["youtube.websub"];
 
   constructor(
-    @InjectQueue("poll") private readonly poll: IQueueSender,
+    @inject(YouTubePollEnqueueJob) private readonly pollJob: YouTubePollEnqueueJob,
     @inject(YouTubeSubscriptionRepository)
     private readonly subscriptions: YouTubeSubscriptionRepository,
     @inject(WebSubService)
     private readonly webSub: WebSubService,
-    @inject(LOGGER_TOKENS.LoggerService)
-    private readonly logger: LoggerService,
   ) {}
 
   async handle(message: QueueMessage<WebSubJob>) {
@@ -33,17 +30,8 @@ export class WebSubConsumer implements IQueueConsumer<WebSubJob> {
       await this.subscriptions.save(sub);
     } catch (error) {
       if (sub.polling !== true) {
-        sub.polling = true;
-        await this.subscriptions.save(sub);
-        this.logger.info("YouTube polling channel queued", {
-          channelId,
-          source: "fallback",
-        });
-        await this.poll.dispatch({
-          type: "youtube.poll",
-          payload: { channelId },
-          metadata: { idempotencyKey: crypto.randomUUID() },
-        });
+        await this.subscriptions.setPolling(channelId, true);
+        await this.pollJob.poll(channelId, "fallback");
       }
 
       throw error;

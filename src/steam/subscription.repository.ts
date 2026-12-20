@@ -2,61 +2,20 @@ import { DI_TOKENS, Singleton, inject } from "stratal/di";
 import type { StratalEnv } from "stratal";
 import { HttpException } from "stratal/errors";
 
-import type { SteamAppMetadata, SteamSubscription } from "@/types/steam";
 import { STEAM_PREFIX, steamNewsSentKey } from "@/kv";
+import { SubscriptionRepository } from "@/subscription.repository";
+import type { SteamAppMetadata, SteamSubscription } from "@/types/steam";
 
 /**
  * KV access for Steam subscriptions (`steam:{appId}`) and per-announcement
  * dedup markers (`steam_news_sent:{appId}:{gid}`).
  */
 @Singleton()
-export class SteamSubscriptionRepository {
-  constructor(@inject(DI_TOKENS.CloudflareEnv) private readonly env: StratalEnv) {}
+export class SteamSubscriptionRepository extends SubscriptionRepository<number, SteamSubscription> {
+  protected readonly prefix = STEAM_PREFIX;
 
-  /** Public because admin routes key their responses by it; nothing else builds these keys by hand. */
-  key(appId: number): string {
-    return `${STEAM_PREFIX}${appId}`;
-  }
-
-  get(appId: number): Promise<SteamSubscription | null> {
-    return this.env.subs.get<SteamSubscription>(this.key(appId), { type: "json" });
-  }
-
-  save(record: SteamSubscription): Promise<void> {
-    return this.env.subs.put(this.key(record.id), JSON.stringify(record));
-  }
-
-  async list(): Promise<SteamSubscription[]> {
-    // Subscription counts are intentionally small; one page keeps this repository simple.
-    let page = await this.env.subs.list({ prefix: STEAM_PREFIX, limit: 100 });
-
-    if (page.keys.length === 0) return [];
-
-    let values = await this.env.subs.get<SteamSubscription>(
-      page.keys.map((entry) => entry.name),
-      { type: "json" },
-    );
-
-    return [...values.values()].filter((value): value is SteamSubscription => value !== null);
-  }
-
-  async listActive(): Promise<SteamSubscription[]> {
-    return (await this.list()).filter((sub) => sub.active);
-  }
-
-  /**
-   * Returns the updated record, or null when the app is unknown.
-   * Read-modify-write, not atomic: concurrent writers can lose updates.
-   */
-  async setActive(appId: number, active: boolean): Promise<SteamSubscription | null> {
-    let existing = await this.get(appId);
-
-    if (!existing) return null;
-
-    let record: SteamSubscription = { ...existing, active };
-
-    await this.save(record);
-    return record;
+  constructor(@inject(DI_TOKENS.CloudflareEnv) env: StratalEnv) {
+    super(env);
   }
 
   /**
@@ -64,18 +23,15 @@ export class SteamSubscriptionRepository {
    * Summarization defaults to enabled: disabling stores `false`, while enabling
    * deletes the field. Read-modify-write, not atomic.
    */
-  async setSummarize(appId: number, enabled: boolean): Promise<SteamSubscription | null> {
-    let existing = await this.get(appId);
+  setSummarize(appId: number, enabled: boolean): Promise<SteamSubscription | null> {
+    return this.update(appId, (existing) => {
+      let record: SteamSubscription = { ...existing };
 
-    if (!existing) return null;
+      if (enabled) delete record.summarize;
+      else record.summarize = false;
 
-    let record: SteamSubscription = { ...existing };
-
-    if (enabled) delete record.summarize;
-    else record.summarize = false;
-
-    await this.save(record);
-    return record;
+      return record;
+    });
   }
 
   /**

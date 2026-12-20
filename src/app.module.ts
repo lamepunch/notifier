@@ -3,10 +3,9 @@ import { QueueModule } from "stratal/queue";
 
 import { AdminModule } from "@/admin/admin.module";
 import { DiscordModule } from "@/discord/discord.module";
-import { KickWebhooksController } from "@/kick.controller";
+import { KickModule } from "@/kick/kick.module";
 import { SteamModule } from "@/steam/steam.module";
 import { YouTubeModule } from "@/youtube/youtube.module";
-import { SubscriptionsService } from "@/subscriptions";
 
 @Module({
   imports: [
@@ -20,10 +19,9 @@ import { SubscriptionsService } from "@/subscriptions";
     }),
     AdminModule,
     DiscordModule,
+    KickModule,
     SteamModule,
     YouTubeModule,
   ],
-  controllers: [KickWebhooksController],
-  providers: [SubscriptionsService],
 })
 export class AppModule {}

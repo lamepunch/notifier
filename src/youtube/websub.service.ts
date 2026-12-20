@@ -1,4 +1,3 @@
-import XMLParser from "@nodable/flexible-xml-parser";
 import type { StratalEnv } from "stratal";
 import { DI_TOKENS, Transient, inject } from "stratal/di";
 import { HttpException } from "stratal/errors";
@@ -6,17 +5,23 @@ import { LOGGER_TOKENS } from "stratal/logger";
 import type { LoggerService } from "stratal/logger";
 import { InjectQueue } from "stratal/queue";
 import type { IQueueSender } from "stratal/queue";
-import type { RouterContext } from "stratal/router";
 
-import type { YouTubeFeed, YouTubeSubscription, YouTubeVideo } from "@/types/youtube";
+import type { YouTubeSubscription } from "@/types/youtube";
 import { YouTubeNotificationService } from "@/youtube/notifications.service";
 import { YouTubeSubscriptionRepository } from "@/youtube/subscription.repository";
+import { parseHubDetailsHtml, parseYouTubeFeed } from "@/youtube/websub-parsers";
 
 const WEBSUB_LEASE_IN_S = 864_000;
 const WEBSUB_LEASE_IN_MS = WEBSUB_LEASE_IN_S * 1_000;
 // Renew before expiry; must exceed the daily cron interval or leases lapse.
 const RENEW_MARGIN_IN_MS = 2 * 24 * 60 * 60 * 1_000;
 const HUB_URL = "https://pubsubhubbub.appspot.com";
+
+export interface WebSubVerificationParams {
+  mode: string;
+  topic: string;
+  challenge: string;
+}
 
 @Transient()
 export class WebSubService {
@@ -37,11 +42,7 @@ export class WebSubService {
    *
    * [Hub Verifies Intent of the Subscriber](https://pubsubhubbub.github.io/PubSubHubbub/pubsubhubbub-core-0.4.html#verifysub)
    */
-  async verify(ctx: RouterContext): Promise<Response> {
-    let mode = ctx.query("hub.mode");
-    let topic = ctx.query("hub.topic");
-    let challenge = ctx.query("hub.challenge");
-
+  async verify({ mode, topic, challenge }: WebSubVerificationParams): Promise<string> {
     this.logger.info("YouTube WebSub verification request received", {
       mode,
       topic,
@@ -80,7 +81,7 @@ export class WebSubService {
     }
 
     this.logger.info("YouTube WebSub verification accepted", { channelId, mode });
-    return ctx.text(challenge);
+    return challenge;
   }
 
   /** The URL that the WebSub hub sends verification and feed requests to. */
@@ -147,32 +148,7 @@ export class WebSubService {
       "hub.secret": "",
     });
     let response = await fetch(`${HUB_URL}/subscription-details?${params}`);
-    let fields = new Map<string, string | null>();
-    let label = "";
-    let buffer = "";
-
-    // The page is a list of <dt>label</dt><dd>value</dd> pairs; "n/a" means no value.
-    // ponytail: HTML scrape, breaks if Google changes the page layout
-    await new HTMLRewriter()
-      .on("dt, dd", {
-        element(el) {
-          let isLabel = el.tagName === "dt";
-
-          buffer = "";
-          el.onEndTag(() => {
-            let value = buffer.replace(/\s+/g, " ").trim();
-
-            if (isLabel) label = value;
-            else fields.set(label, value === "n/a" ? null : value);
-          });
-        },
-        text(chunk) {
-          buffer += chunk.text;
-        },
-      })
-      .transform(response)
-      .arrayBuffer();
-
+    let fields = await parseHubDetailsHtml(response);
     let field = (name: string) => fields.get(name) ?? null;
 
     return {
@@ -215,55 +191,13 @@ export class WebSubService {
   }
 
   /**
-   * Handle a notification from the WebSub hub
-   * @param clearPolling Whether this notification should clear the subscription polling flag
+   * Handle a notification XML body from the WebSub hub.
    */
-  async notify(ctx: RouterContext, clearPolling: boolean): Promise<Response> {
-    let videos = this.parseYouTubeFeed(await ctx.c.req.text());
+  async notify(xml: string, executionCtx: Pick<ExecutionContext, "waitUntil">): Promise<void> {
+    let videos = parseYouTubeFeed(xml);
 
     for (let video of videos)
-      await this.notifications.notifyIfNewYouTubeVideo(video, ctx.c.executionCtx, clearPolling);
-
-    return ctx.c.body(null, 200);
-  }
-
-  /**
-   * Parse the WebSub XML request body into an intermediate data format
-   * @param xml Request body sent via WebSub hub
-   * @returns An array of YouTubeVideo objects
-   */
-  private parseYouTubeFeed(xml: string): YouTubeVideo[] {
-    let parser = new XMLParser();
-    let feed = parser.parse(xml) as YouTubeFeed;
-
-    let entries = feed.feed?.entry;
-
-    if (!entries) return [];
-
-    let entryArray = Array.isArray(entries) ? entries : [entries];
-    let videos: YouTubeVideo[] = [];
-
-    for (let entry of entryArray) {
-      let videoId = entry["yt:videoId"];
-      let channelId = entry["yt:channelId"];
-      let title = entry.title;
-      let published = entry.published;
-      let updated = entry.updated;
-
-      if (!videoId || !title || !channelId) continue;
-
-      videos.push({
-        videoId,
-        title,
-        channelId,
-        channelName: "YouTube",
-        published: published || updated || "",
-        updated: updated || published || "",
-        videoUrl: `https://www.youtube.com/watch?v=${videoId}`,
-      });
-    }
-
-    return videos;
+      await this.notifications.notifyIfNewYouTubeVideo(video, executionCtx, { clearPolling: true });
   }
 }
 

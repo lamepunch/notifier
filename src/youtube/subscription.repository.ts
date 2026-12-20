@@ -1,8 +1,9 @@
 import { DI_TOKENS, Singleton, inject } from "stratal/di";
 import type { StratalEnv } from "stratal";
 
-import type { YouTubeSubscription } from "@/types/youtube";
 import { YOUTUBE_PREFIX, youtubeVideoSentKey } from "@/kv";
+import { SubscriptionRepository } from "@/subscription.repository";
+import type { YouTubeSubscription } from "@/types/youtube";
 
 const VIDEO_SENT_TTL_IN_S = 7 * 24 * 60 * 60;
 
@@ -11,52 +12,14 @@ const VIDEO_SENT_TTL_IN_S = 7 * 24 * 60 * 60;
  * per-video dedup markers (`youtube_video_sent:{videoId}`).
  */
 @Singleton()
-export class YouTubeSubscriptionRepository {
-  constructor(@inject(DI_TOKENS.CloudflareEnv) private readonly env: StratalEnv) {}
+export class YouTubeSubscriptionRepository extends SubscriptionRepository<
+  string,
+  YouTubeSubscription
+> {
+  protected readonly prefix = YOUTUBE_PREFIX;
 
-  /** Public because the admin routes key their responses by it; nothing else builds these keys by hand. */
-  key(channelId: string): string {
-    return `${YOUTUBE_PREFIX}${channelId}`;
-  }
-
-  get(channelId: string): Promise<YouTubeSubscription | null> {
-    return this.env.subs.get<YouTubeSubscription>(this.key(channelId), { type: "json" });
-  }
-
-  save(record: YouTubeSubscription): Promise<void> {
-    return this.env.subs.put(this.key(record.id), JSON.stringify(record));
-  }
-
-  async list(): Promise<YouTubeSubscription[]> {
-    // Subscription counts are intentionally small; one page keeps this repository simple.
-    // ponytail: past 100 channels this silently truncates; add `cursor` pagination and
-    // batch the gets (KV bulk get takes at most 100 keys per call).
-    let page = await this.env.subs.list({ prefix: YOUTUBE_PREFIX, limit: 100 });
-    let values = await this.env.subs.get<YouTubeSubscription>(
-      page.keys.map((entry) => entry.name),
-      { type: "json" },
-    );
-
-    return [...values.values()].filter((value): value is YouTubeSubscription => value !== null);
-  }
-
-  async listActive(): Promise<YouTubeSubscription[]> {
-    return (await this.list()).filter((sub) => sub.active);
-  }
-
-  /**
-   * Returns the updated record, or null when the channel is unknown.
-   * Read-modify-write, not atomic: concurrent writers can lose updates.
-   */
-  async setActive(channelId: string, active: boolean): Promise<YouTubeSubscription | null> {
-    let existing = await this.get(channelId);
-
-    if (!existing) return null;
-
-    let record: YouTubeSubscription = { ...existing, active };
-
-    await this.save(record);
-    return record;
+  constructor(@inject(DI_TOKENS.CloudflareEnv) env: StratalEnv) {
+    super(env);
   }
 
   /**
@@ -64,18 +27,8 @@ export class YouTubeSubscriptionRepository {
    * Disabling deletes the field: `polling` is stored as `true` or absent, never `false`.
    * Read-modify-write, not atomic.
    */
-  async setPolling(channelId: string, enabled: boolean): Promise<YouTubeSubscription | null> {
-    let existing = await this.get(channelId);
-
-    if (!existing) return null;
-
-    let record: YouTubeSubscription = { ...existing };
-
-    if (enabled) record.polling = true;
-    else delete record.polling;
-
-    await this.save(record);
-    return record;
+  setPolling(channelId: string, enabled: boolean): Promise<YouTubeSubscription | null> {
+    return this.setFlag(channelId, "polling", enabled);
   }
 
   /**
@@ -83,21 +36,8 @@ export class YouTubeSubscriptionRepository {
    * Disabling deletes the field: `pollingMembers` is stored as `true` or absent, never `false`.
    * Read-modify-write, not atomic.
    */
-  async setPollingMembers(
-    channelId: string,
-    enabled: boolean,
-  ): Promise<YouTubeSubscription | null> {
-    let existing = await this.get(channelId);
-
-    if (!existing) return null;
-
-    let record: YouTubeSubscription = { ...existing };
-
-    if (enabled) record.pollingMembers = true;
-    else delete record.pollingMembers;
-
-    await this.save(record);
-    return record;
+  setPollingMembers(channelId: string, enabled: boolean): Promise<YouTubeSubscription | null> {
+    return this.setFlag(channelId, "pollingMembers", enabled);
   }
 
   /**
@@ -145,6 +85,21 @@ export class YouTubeSubscriptionRepository {
   markVideoSent(videoId: string, published: string): Promise<void> {
     return this.env.subs.put(youtubeVideoSentKey(videoId), published, {
       expirationTtl: VIDEO_SENT_TTL_IN_S,
+    });
+  }
+
+  private setFlag(
+    channelId: string,
+    field: "polling" | "pollingMembers",
+    enabled: boolean,
+  ): Promise<YouTubeSubscription | null> {
+    return this.update(channelId, (existing) => {
+      let record: YouTubeSubscription = { ...existing };
+
+      if (enabled) record[field] = true;
+      else delete record[field];
+
+      return record;
     });
   }
 }

@@ -95,7 +95,7 @@ Subscriptions are one KV key per channel/app in `subs`:
 
 The daily cron refreshes active YouTube WebSub subscriptions whose lease is missing or older than 8 days (2-day margin before the 10-day lease expires). The poll cron runs hourly at :30 from 8:30 AM to 11:30 PM ET (one hour later during daylight saving time, since cron runs on UTC) and enqueues work on the `poll` queue for active YouTube channels with `polling === true` or `pollingMembers === true` (`youtube.poll`) and all active Steam apps (`steam.poll`). Failed WebSub requests enable `polling`. WebSub notifications for active subscriptions clear `polling` (leaving `pollingMembers` untouched).
 
-WebSub verification is supported at `GET /webhooks/youtube` and the backward-compatible fallback `GET /`; the challenge is accepted only for known YouTube subscriptions. Feed uploads are handled at `POST /webhooks/youtube`.
+WebSub verification is supported at `GET /webhooks/youtube`; the challenge is accepted only for known YouTube subscriptions. Feed uploads are handled at `POST /webhooks/youtube`.
 
 Admin routes under `src/admin/` support listing, adding, activating, deactivating, resyncing, and polling subscriptions, plus managing named Discord channel aliases (`/admin/channels`), using Bearer `ADMIN_TOKEN` authentication.
 
@@ -109,3 +109,4 @@ Admin routes under `src/admin/` support listing, adding, activating, deactivatin
 - `placement.mode: "smart"` and `nodejs_compat` are enabled in `wrangler.jsonc`.
 - `worker-configuration.d.ts` is generated; do not edit it by hand.
 - The admin CLI is dev-only and must not be imported from Worker code.
+- In Stratal controllers, destructure values read repeatedly from `ctx` for readability (`let { provider, id } = ctx.param()`, `let { ... } = ctx.query<...>()`, `let { ... } = await ctx.body<...>()`, and `let { c } = ctx` for repeated Hono `ctx.c.*` access). Do not destructure prototype methods (`json`, `text`, `param`, `query`, `body`, `header`) off `ctx`, as they depend on `this.c`.

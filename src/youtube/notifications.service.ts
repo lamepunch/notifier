@@ -2,9 +2,8 @@ import { Transient, inject } from "stratal/di";
 import { LOGGER_TOKENS } from "stratal/logger";
 import type { LoggerService } from "stratal/logger";
 
-import type { YouTubeSubscription, YouTubeVideo } from "@/types/youtube";
-
 import { DiscordService } from "@/discord/discord.service";
+import type { YouTubeSubscription, YouTubeVideo } from "@/types/youtube";
 import { YouTubeSubscriptionRepository } from "@/youtube/subscription.repository";
 
 const YOUTUBE_EMBED_COLOR = 16_711_680;
@@ -23,7 +22,7 @@ export class YouTubeNotificationService {
   async notifyIfNewYouTubeVideo(
     video: YouTubeVideo,
     ctx: Pick<ExecutionContext, "waitUntil">,
-    clearPolling = false,
+    { clearPolling = false }: { clearPolling?: boolean } = {},
   ): Promise<void> {
     let sub = await this.subscriptions.get(video.channelId);
 
@@ -31,8 +30,7 @@ export class YouTubeNotificationService {
 
     // Clear polling on any hub notification for an active subscription.
     if (clearPolling && isSubscribed && sub?.polling === true) {
-      delete sub.polling;
-      await this.subscriptions.save(sub);
+      await this.subscriptions.setPolling(video.channelId, false);
       this.logger.info("Cleared YouTube polling after hub notification", {
         channelId: video.channelId,
         videoId: video.videoId,
@@ -62,18 +60,18 @@ export class YouTubeNotificationService {
       membersOnly: video.membersOnly === true,
     });
 
-    if (isAccepted && sub) {
-      // ponytail: KV is eventually consistent, so pings landing in
-      // different colos within ~60s could double-send; a Durable
-      // Object would make this exactly-once if that ever matters.
-      await this.subscriptions.markVideoSent(video.videoId, video.published);
-      try {
-        ctx.waitUntil(this.processYouTubeUpload(video, sub));
-      } catch (error) {
-        this.logger.error("YouTube upload processing failed", {
-          error: error instanceof Error ? error.message : String(error),
-        });
-      }
+    if (!isAccepted || !sub) return;
+
+    // ponytail: KV is eventually consistent, so pings landing in
+    // different colos within ~60s could double-send; a Durable
+    // Object would make this exactly-once if that ever matters.
+    await this.subscriptions.markVideoSent(video.videoId, video.published);
+    try {
+      ctx.waitUntil(this.processYouTubeUpload(video, sub));
+    } catch (error) {
+      this.logger.error("YouTube upload processing failed", {
+        error: error instanceof Error ? error.message : String(error),
+      });
     }
   }
 

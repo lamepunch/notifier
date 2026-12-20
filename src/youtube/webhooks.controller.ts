@@ -1,7 +1,7 @@
 import { Controller, Get, Post, type RouterContext } from "stratal/router";
 import { inject } from "stratal/di";
-import { HttpException } from "stratal/errors";
-import { z } from "zod/mini";
+import { z, type infer as Infer } from "zod/mini";
+
 import { WebSubService } from "@/youtube/websub.service";
 
 const webSubVerification = z
@@ -27,37 +27,20 @@ export class YouTubeWebhooksController {
 
   @Get("/", { query: webSubVerification })
   async verify(ctx: RouterContext): Promise<Response> {
-    return this.webSub.verify(ctx);
+    let {
+      "hub.mode": mode,
+      "hub.topic": topic,
+      "hub.challenge": challenge,
+    } = ctx.query<Infer<typeof webSubVerification>>();
+
+    return ctx.text(await this.webSub.verify({ mode, topic, challenge }));
   }
 
   @Post("/")
   async notify(ctx: RouterContext): Promise<Response> {
-    return this.webSub.notify(ctx, true);
-  }
-}
+    let { c } = ctx;
 
-@Controller("/")
-/**
- * Fallback controller for verified callbacks that are still
- * pointed at the root endpoint.
- */
-export class WebSubFallbackController {
-  constructor(
-    @inject(WebSubService)
-    private readonly webSub: WebSubService,
-  ) {}
-
-  @Get("/")
-  verify(ctx: RouterContext): Promise<Response> {
-    // This request isn't a valid WebSub verification request, return a 404 instead
-    if (!webSubVerification.safeParse(ctx.query()).success)
-      throw new HttpException(404, "Not found");
-
-    return this.webSub.verify(ctx);
-  }
-
-  @Post("/")
-  async notify(ctx: RouterContext): Promise<Response> {
-    return this.webSub.notify(ctx, false);
+    await this.webSub.notify(await c.req.text(), c.executionCtx);
+    return c.body(null, 200);
   }
 }

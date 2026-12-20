@@ -1,10 +1,11 @@
 import type { StratalExecutionContext } from "stratal";
 import { DI_TOKENS, Transient, inject } from "stratal/di";
 import type { IQueueConsumer, QueueMessage } from "stratal/queue";
+
 import type { YouTubePollJob } from "@/types/youtube";
-import { YouTubeSubscriptionRepository } from "@/youtube/subscription.repository";
+import { YouTubeApiService } from "@/youtube/api.service";
 import { YouTubeNotificationService } from "@/youtube/notifications.service";
-import { YouTubePollingService } from "@/youtube/polling.service";
+import { YouTubeSubscriptionRepository } from "@/youtube/subscription.repository";
 
 @Transient()
 export class YouTubePollConsumer implements IQueueConsumer<YouTubePollJob> {
@@ -13,8 +14,8 @@ export class YouTubePollConsumer implements IQueueConsumer<YouTubePollJob> {
   constructor(
     @inject(DI_TOKENS.ExecutionContext)
     private readonly ctx: StratalExecutionContext,
-    @inject(YouTubePollingService)
-    private readonly polling: YouTubePollingService,
+    @inject(YouTubeApiService)
+    private readonly api: YouTubeApiService,
     @inject(YouTubeNotificationService)
     private readonly notifications: YouTubeNotificationService,
     @inject(YouTubeSubscriptionRepository)
@@ -28,11 +29,11 @@ export class YouTubePollConsumer implements IQueueConsumer<YouTubePollJob> {
     if (!sub?.active || (sub.polling !== true && sub.pollingMembers !== true)) return;
 
     if (sub.polling === true)
-      for (let video of await this.polling.fetchUploadsPlaylistVideos(channelId))
+      for (let video of await this.api.fetchUploadsPlaylistVideos(channelId))
         await this.notifications.notifyIfNewYouTubeVideo(video, this.ctx);
 
     if (sub.pollingMembers === true)
-      for (let video of await this.polling.fetchMembersOnlyPlaylistVideos(channelId))
+      for (let video of await this.api.fetchMembersOnlyPlaylistVideos(channelId))
         await this.notifications.notifyIfNewYouTubeVideo(video, this.ctx);
   }
 }

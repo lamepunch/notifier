@@ -1,18 +1,18 @@
 import { Transient, inject } from "stratal/di";
 import type { IQueueConsumer, QueueMessage } from "stratal/queue";
 
-import type { SteamPollJob } from "@/types/steam";
+import { SteamApiService } from "@/steam/api.service";
 import { SteamNotificationService } from "@/steam/notifications.service";
-import { SteamPollingService } from "@/steam/polling.service";
 import { SteamSubscriptionRepository } from "@/steam/subscription.repository";
+import type { SteamPollJob } from "@/types/steam";
 
 @Transient()
 export class SteamPollConsumer implements IQueueConsumer<SteamPollJob> {
   readonly messageTypes = ["steam.poll"];
 
   constructor(
-    @inject(SteamPollingService)
-    private readonly polling: SteamPollingService,
+    @inject(SteamApiService)
+    private readonly api: SteamApiService,
     @inject(SteamNotificationService)
     private readonly notifications: SteamNotificationService,
     @inject(SteamSubscriptionRepository)
@@ -25,7 +25,7 @@ export class SteamPollConsumer implements IQueueConsumer<SteamPollJob> {
 
     if (!sub?.active) return;
 
-    for (let item of await this.polling.fetchNews(appId))
+    for (let item of await this.api.fetchNews(appId))
       await this.notifications.notifyIfNewSteamNews(item, sub);
   }
 }
