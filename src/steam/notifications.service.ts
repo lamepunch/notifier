@@ -15,7 +15,6 @@ import type { SteamNewsItem, SteamSubscription } from "@/types/steam";
 
 const STEAM_EMBED_COLOR = 6_734_068;
 const DEFAULT_STEAM_POST_TYPE = "Steam News";
-const MAX_VERBATIM_CHARS = 1_000;
 const MAX_EMBED_TITLE_CHARS = 256;
 const MAX_EMBED_DESCRIPTION_CHARS = 4_096;
 
@@ -65,15 +64,12 @@ export class SteamNotificationService {
     let description: string | undefined;
     let buttons: SteamActionButton[] | undefined;
 
-    if (markdown)
-      if (markdown.length <= MAX_VERBATIM_CHARS) {
-        description = markdown;
-      } else if (sub.summarize !== false) {
-        let summarized = await this.ai.summarizeNews(item, sub, markdown, category);
+    if (markdown && sub.summarize !== false) {
+      let summarized = await this.ai.summarizeNews(item, sub, markdown, category);
 
-        description = summarized.description;
-        buttons = summarized.buttons;
-      }
+      description = summarized.description;
+      buttons = summarized.buttons;
+    }
 
     let postType = category ? STEAM_CATEGORY_LABELS[category] : undefined;
     let discordMessage = await this.sendSteamNews(item, sub, description, postType, buttons);

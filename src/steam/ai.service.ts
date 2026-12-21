@@ -112,7 +112,7 @@ export class SteamAiService {
   ) {}
 
   /**
-   * Generate a concise Discord Markdown bullet summary for a long Steam post,
+   * Generate a concise Discord Markdown bullet summary for a Steam post,
    * tailored to its classified category, and pick relevant call-to-action link
    * buttons (store pages, livestreams, trailers, surveys, etc.). Returns an
    * empty result on error so the Discord post still goes out.
