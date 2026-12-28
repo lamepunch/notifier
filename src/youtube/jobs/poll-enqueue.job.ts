@@ -5,14 +5,13 @@ import { InjectQueue } from "stratal/queue";
 import type { IQueueSender } from "stratal/queue";
 
 import { PollEnqueueJob } from "@/poll-enqueue.job";
-import type { YouTubePollJob } from "@/types/youtube";
 import { YouTubeSubscriptionRepository } from "@/youtube/subscription.repository";
 
 /**
  * Enqueues the polling fallback for active YouTube channels with WebSub issues.
  */
 @Transient()
-export class YouTubePollEnqueueJob extends PollEnqueueJob<string, YouTubePollJob> {
+export class YouTubePollEnqueueJob extends PollEnqueueJob<string> {
   protected readonly messageType = "youtube.poll";
 
   constructor(
@@ -29,10 +28,6 @@ export class YouTubePollEnqueueJob extends PollEnqueueJob<string, YouTubePollJob
     return (await this.subscriptions.listActive())
       .filter((sub) => sub.polling === true || sub.pollingMembers === true)
       .map((sub) => sub.id);
-  }
-
-  protected buildPayload(channelId: string): YouTubePollJob {
-    return { channelId };
   }
 
   protected logQueued(channelId: string, source: string): void {

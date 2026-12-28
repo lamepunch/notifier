@@ -31,6 +31,22 @@ export class NewsNotificationService {
   ) {}
 
   /**
+   * Fetch and process all items for an active news subscription.
+   */
+  async pollFeed<TId extends string | number, TSub extends NewsSubscription<TId>, TItem>(
+    id: TId,
+    subscriptions: NewsSubscriptionRepository<TId, TSub>,
+    fetchNews: (id: TId) => Promise<TItem[]>,
+    notify: (item: TItem, sub: TSub) => Promise<void>,
+  ): Promise<void> {
+    let sub = await subscriptions.get(id);
+
+    if (!sub?.active) return;
+
+    for (let item of await fetchNews(id)) await notify(item, sub);
+  }
+
+  /**
    * Post a news article to Discord if the subscription is active, the article
    * is newer than the subscription, and it hasn't been sent yet. Only marks the
    * article as sent after Discord accepts the message so failed sends retry.

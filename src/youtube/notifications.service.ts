@@ -4,6 +4,7 @@ import type { LoggerService } from "stratal/logger";
 
 import { DiscordService } from "@/discord/discord.service";
 import type { YouTubeSubscription, YouTubeVideo } from "@/types/youtube";
+import { YouTubeApiService } from "@/youtube/api.service";
 import { YouTubeSubscriptionRepository } from "@/youtube/subscription.repository";
 
 const YOUTUBE_EMBED_COLOR = 16_711_680;
@@ -13,11 +14,26 @@ const ONE_DAY_IN_MS = 24 * 60 * 60 * 1_000;
 @Transient()
 export class YouTubeNotificationService {
   constructor(
+    @inject(YouTubeApiService) private readonly api: YouTubeApiService,
     @inject(DiscordService) private readonly discord: DiscordService,
     @inject(YouTubeSubscriptionRepository)
     private readonly subscriptions: YouTubeSubscriptionRepository,
     @inject(LOGGER_TOKENS.LoggerService) private readonly logger: LoggerService,
   ) {}
+
+  async poll(channelId: string, ctx: Pick<ExecutionContext, "waitUntil">): Promise<void> {
+    let sub = await this.subscriptions.get(channelId);
+
+    if (!sub?.active || (sub.polling !== true && sub.pollingMembers !== true)) return;
+
+    if (sub.polling === true)
+      for (let video of await this.api.fetchUploadsPlaylistVideos(channelId))
+        await this.notifyIfNewYouTubeVideo(video, ctx);
+
+    if (sub.pollingMembers === true)
+      for (let video of await this.api.fetchMembersOnlyPlaylistVideos(channelId))
+        await this.notifyIfNewYouTubeVideo(video, ctx);
+  }
 
   async notifyIfNewYouTubeVideo(
     video: YouTubeVideo,

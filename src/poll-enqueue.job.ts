@@ -2,17 +2,16 @@ import type { CronJob, ScheduledController } from "stratal/cron";
 import type { LoggerService } from "stratal/logger";
 import type { IQueueSender } from "stratal/queue";
 
+import type { PollJob, PollMessageType } from "@/types";
+
 /**
  * Shared cron base for jobs that fan out provider poll messages onto the `poll` queue.
  * Keep `schedule` in sync with `wrangler.jsonc`.
  */
-export abstract class PollEnqueueJob<
-  TId extends string | number,
-  TPayload extends object,
-> implements CronJob {
+export abstract class PollEnqueueJob<TId extends string | number> implements CronJob {
   static schedule = "30 0-4,13-23 * * *";
 
-  protected abstract readonly messageType: string;
+  protected abstract readonly messageType: PollMessageType;
 
   constructor(
     protected readonly polls: IQueueSender,
@@ -24,14 +23,13 @@ export abstract class PollEnqueueJob<
   }
 
   protected abstract listTargetIds(): Promise<TId[]>;
-  protected abstract buildPayload(id: TId): TPayload;
   protected abstract logQueued(id: TId, source: string): void;
 
   poll(id: TId, source = "admin"): Promise<void> {
     this.logQueued(id, source);
-    return this.polls.dispatch<TPayload>({
+    return this.polls.dispatch<PollJob<TId>>({
       type: this.messageType,
-      payload: this.buildPayload(id),
+      payload: { id },
       metadata: { idempotencyKey: crypto.randomUUID() },
     });
   }

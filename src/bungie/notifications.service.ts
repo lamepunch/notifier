@@ -1,8 +1,9 @@
 import { Transient, inject } from "stratal/di";
 
+import { BungieApiService } from "@/bungie/api.service";
+import { BungieSubscriptionRepository } from "@/bungie/subscription.repository";
 import { NewsAiService, newsCategoryClassifier } from "@/news/ai.service";
 import { NewsNotificationService } from "@/news/notifications.service";
-import { BungieSubscriptionRepository } from "@/bungie/subscription.repository";
 import type { BungieNewsItem, BungieSubscription } from "@/types/bungie";
 import { NEWS_CATEGORY_LABELS, type NewsCategory, type NewsClassifier } from "@/types/news";
 
@@ -29,13 +30,23 @@ const bungieGameClassifier: NewsClassifier = {
 @Transient()
 export class BungieNotificationService {
   constructor(
+    @inject(BungieApiService) private readonly api: BungieApiService,
     @inject(NewsAiService) private readonly ai: NewsAiService,
     @inject(NewsNotificationService) private readonly news: NewsNotificationService,
     @inject(BungieSubscriptionRepository)
     private readonly subscriptions: BungieSubscriptionRepository,
   ) {}
 
-  async notifyIfNewBungieNews(item: BungieNewsItem, sub: BungieSubscription): Promise<void> {
+  poll(feedId: string): Promise<void> {
+    return this.news.pollFeed(
+      feedId,
+      this.subscriptions,
+      (id) => this.api.fetchNews(id),
+      (item, sub) => this.notifyIfNewBungieNews(item, sub),
+    );
+  }
+
+  private async notifyIfNewBungieNews(item: BungieNewsItem, sub: BungieSubscription): Promise<void> {
     await this.news.notifyIfNewNews(item, sub, this.subscriptions, {
       presentation: {
         provider: "bungie",

@@ -2,6 +2,7 @@ import { Transient, inject } from "stratal/di";
 
 import { newsCategoryClassifier } from "@/news/ai.service";
 import { NewsNotificationService } from "@/news/notifications.service";
+import { SteamApiService } from "@/steam/api.service";
 import { extractEmbeddedLinks, formatSteamMarkdown } from "@/steam/bbcode";
 import { SteamSubscriptionRepository } from "@/steam/subscription.repository";
 import type { NewsArticle, NewsClassifier } from "@/types/news";
@@ -13,12 +14,22 @@ const DEFAULT_STEAM_POST_TYPE = "Steam News";
 @Transient()
 export class SteamNotificationService {
   constructor(
+    @inject(SteamApiService) private readonly api: SteamApiService,
     @inject(NewsNotificationService) private readonly news: NewsNotificationService,
     @inject(SteamSubscriptionRepository)
     private readonly subscriptions: SteamSubscriptionRepository,
   ) {}
 
-  async notifyIfNewSteamNews(item: SteamNewsItem, sub: SteamSubscription): Promise<void> {
+  poll(appId: number): Promise<void> {
+    return this.news.pollFeed(
+      appId,
+      this.subscriptions,
+      (id) => this.api.fetchNews(id),
+      (item, sub) => this.notifyIfNewSteamNews(item, sub),
+    );
+  }
+
+  private async notifyIfNewSteamNews(item: SteamNewsItem, sub: SteamSubscription): Promise<void> {
     let article: NewsArticle = {
       id: item.gid,
       title: item.title,

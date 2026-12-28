@@ -39,10 +39,6 @@ export interface WebSubJob {
   channelId: string;
 }
 
-export interface YouTubePollJob {
-  channelId: string;
-}
-
 export interface YouTubePlaylistItem {
   snippet?: {
     title?: string;

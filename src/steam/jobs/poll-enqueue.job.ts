@@ -6,13 +6,12 @@ import type { IQueueSender } from "stratal/queue";
 
 import { PollEnqueueJob } from "@/poll-enqueue.job";
 import { SteamSubscriptionRepository } from "@/steam/subscription.repository";
-import type { SteamPollJob } from "@/types/steam";
 
 /**
  * Enqueues Steam News polling for all active Steam app subscriptions.
  */
 @Transient()
-export class SteamPollEnqueueJob extends PollEnqueueJob<number, SteamPollJob> {
+export class SteamPollEnqueueJob extends PollEnqueueJob<number> {
   protected readonly messageType = "steam.poll";
 
   constructor(
@@ -26,10 +25,6 @@ export class SteamPollEnqueueJob extends PollEnqueueJob<number, SteamPollJob> {
 
   protected async listTargetIds(): Promise<number[]> {
     return (await this.subscriptions.listActive()).map((sub) => sub.id);
-  }
-
-  protected buildPayload(appId: number): SteamPollJob {
-    return { appId };
   }
 
   protected logQueued(appId: number, source: string): void {

@@ -6,7 +6,6 @@ import { YouTubeApiService } from "@/youtube/api.service";
 import { DailyYouTubeRefreshJob } from "@/youtube/jobs/daily-refresh.job";
 import { YouTubePollEnqueueJob } from "@/youtube/jobs/poll-enqueue.job";
 import { YouTubeNotificationService } from "@/youtube/notifications.service";
-import { YouTubePollConsumer } from "@/youtube/poll.consumer";
 import { YouTubeSubscriptionRepository } from "@/youtube/subscription.repository";
 import { YouTubeWebhooksController } from "@/youtube/webhooks.controller";
 import { WebSubConsumer } from "@/youtube/websub.consumer";
@@ -21,7 +20,7 @@ import { WebSubService } from "@/youtube/websub.service";
     YouTubeSubscriptionRepository,
   ],
   controllers: [YouTubeWebhooksController],
-  consumers: [WebSubConsumer, YouTubePollConsumer],
+  consumers: [WebSubConsumer],
   jobs: [DailyYouTubeRefreshJob, YouTubePollEnqueueJob],
 })
 export class YouTubeModule {}

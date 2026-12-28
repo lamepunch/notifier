@@ -22,10 +22,6 @@ export interface SteamNewsItem {
   tags?: string[];
 }
 
-export interface SteamPollJob {
-  appId: number;
-}
-
 export interface SteamNewsApiItem {
   gid?: string;
   title?: string;

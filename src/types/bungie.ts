@@ -8,10 +8,6 @@ export interface BungieFeedMetadata {
   url: string;
 }
 
-export interface BungiePollJob {
-  feedId: string;
-}
-
 export type BungieNewsItem = NewsArticle;
 
 export interface BungieNewsApiItem {
