@@ -20,7 +20,7 @@ export class AdminSubscriptionsController {
 
   @Get("/", {
     summary: "List subscriptions",
-    description: "List all stored Kick, YouTube, and Steam subscriptions.",
+    description: "List all stored Kick, YouTube, Steam, and Bungie subscriptions.",
   })
   async list(ctx: RouterContext) {
     return ctx.json(await this.service.list());
@@ -40,7 +40,7 @@ export class AdminSubscriptionsController {
     body: addSubscriptionBody,
     summary: "Add subscription",
     description:
-      "Look up a provider alias and store a new active subscription. `channel` accepts a Discord channel/thread id or a `channel:{name}` alias from `/admin/channels` (required when adding a new `steam` subscription); `summarize` defaults to `true` for `steam` (pass `false` to disable Workers AI summaries).",
+      "Look up a provider alias and store a new active subscription. `channel` accepts a Discord channel/thread id or a `channel:{name}` alias from `/admin/channels` (required when adding a new `steam` or `bungie` subscription); `summarize` defaults to `true` for `steam` and `bungie` (pass `false` to disable Workers AI summaries).",
   })
   async add(ctx: RouterContext) {
     let { provider } = ctx.param();

@@ -3,7 +3,7 @@ import type { StratalEnv } from "stratal";
 import { HttpException } from "stratal/errors";
 
 import { STEAM_PREFIX, steamNewsSentKey } from "@/kv";
-import { SubscriptionRepository } from "@/subscription.repository";
+import { NewsSubscriptionRepository } from "@/news/subscription.repository";
 import type { SteamAppMetadata, SteamSubscription } from "@/types/steam";
 
 /**
@@ -11,27 +11,18 @@ import type { SteamAppMetadata, SteamSubscription } from "@/types/steam";
  * dedup markers (`steam_news_sent:{appId}:{gid}`).
  */
 @Singleton()
-export class SteamSubscriptionRepository extends SubscriptionRepository<number, SteamSubscription> {
+export class SteamSubscriptionRepository extends NewsSubscriptionRepository<
+  number,
+  SteamSubscription
+> {
   protected readonly prefix = STEAM_PREFIX;
 
   constructor(@inject(DI_TOKENS.CloudflareEnv) env: StratalEnv) {
     super(env);
   }
 
-  /**
-   * Returns the updated record, or null when the app is unknown.
-   * Summarization defaults to enabled: disabling stores `false`, while enabling
-   * deletes the field. Read-modify-write, not atomic.
-   */
-  setSummarize(appId: number, enabled: boolean): Promise<SteamSubscription | null> {
-    return this.update(appId, (existing) => {
-      let record: SteamSubscription = { ...existing };
-
-      if (enabled) delete record.summarize;
-      else record.summarize = false;
-
-      return record;
-    });
+  protected sentKey(appId: number, gid: string): string {
+    return steamNewsSentKey(appId, gid);
   }
 
   /**
@@ -67,18 +58,5 @@ export class SteamSubscriptionRepository extends SubscriptionRepository<number, 
 
     await this.save(record);
     return record;
-  }
-
-  /** True once an announcement has been posted to Discord. */
-  hasSentNews(appId: number, gid: string): Promise<boolean> {
-    return this.env.subs.get(steamNewsSentKey(appId, gid)).then((value) => value !== null);
-  }
-
-  /**
-   * Stored without an expiration TTL because Steam's latest 3 news items can remain
-   * in the API response for months; only key existence is checked (`published` aids debugging).
-   */
-  markNewsSent(appId: number, gid: string, published: string): Promise<void> {
-    return this.env.subs.put(steamNewsSentKey(appId, gid), published);
   }
 }

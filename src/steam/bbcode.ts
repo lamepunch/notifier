@@ -1,3 +1,5 @@
+import { convertHtmlAndEntities, normalizeWhitespace } from "@/news/html";
+
 const STEAM_CLAN_IMAGE_BASE = "https://clan.fastly.steamstatic.com/images";
 
 const HTTP_URL_RE = /^https?:\/\//i;
@@ -16,16 +18,6 @@ const INLINE_BBCODE: ReadonlyArray<readonly [string, string]> = [
   ["spoiler", "||"],
 ];
 
-const HTML_ENTITIES: Readonly<Record<string, string>> = {
-  nbsp: " ",
-  amp: "&",
-  lt: "<",
-  gt: ">",
-  quot: '"',
-  "#39": "'",
-  apos: "'",
-};
-
 /**
  * Convert Steam announcement BBCode/HTML to clean Discord Markdown while
  * stripping embedded media (already surfaced via `embed.image`).
@@ -35,7 +27,7 @@ export function formatSteamMarkdown(raw: string): string {
 
   text = convertBbcodeFormatting(text);
   text = stripRemainingBbcode(text);
-  text = convertHtmlAndEntities(text);
+  text = convertHtmlAndEntities(text, { unwrapHref: unwrapLinkFilter });
   return normalizeWhitespace(text);
 }
 
@@ -102,7 +94,7 @@ function replaceMediaAndLinks(raw: string): string {
         sq: string | undefined,
         bare: string | undefined,
         label: string,
-      ) => formatLink(dq ?? sq ?? bare ?? "", label),
+      ) => formatBbcodeLink(dq ?? sq ?? bare ?? "", label),
     );
 }
 
@@ -145,36 +137,7 @@ function stripRemainingBbcode(text: string): string {
   );
 }
 
-function convertHtmlAndEntities(text: string): string {
-  return text
-    .replace(
-      /<a\b[^>]*\bhref=(?:"([^"]+)"|'([^']+)'|([^\s>]+))[^>]*>([\s\S]*?)<\/a>/gi,
-      (
-        _m,
-        dq: string | undefined,
-        sq: string | undefined,
-        bare: string | undefined,
-        label: string,
-      ) => formatLink(dq ?? sq ?? bare ?? "", label),
-    )
-    .replace(/<br\s*\/?>|<\/(?:p|div|li|h[1-6]|tr)>/gi, "\n")
-    .replace(/<[^>]+>/g, " ")
-    .replace(/&(nbsp|amp|lt|gt|quot|#39|apos);|\u00a0/gi, (_m, name?: string) =>
-      name ? HTML_ENTITIES[name.toLowerCase()] : " ",
-    );
-}
-
-function normalizeWhitespace(text: string): string {
-  return text
-    .replace(/[ \t]+\n/g, "\n")
-    .replace(/\n[ \t]+/g, "\n")
-    .replace(/\n{2,}(- )/g, "\n$1")
-    .replace(/\n{3,}/g, "\n\n")
-    .replace(/[ \t]{2,}/g, " ")
-    .trim();
-}
-
-function formatLink(rawHref: string, rawLabel: string): string {
+function formatBbcodeLink(rawHref: string, rawLabel: string): string {
   let href = unwrapLinkFilter(rawHref);
   let text = rawLabel.trim();
 
@@ -183,6 +146,17 @@ function formatLink(rawHref: string, rawLabel: string): string {
   if (HTTP_URL_RE.test(href) && text !== href && !text.includes("\n")) return `[${text}](${href})`;
 
   return text;
+}
+
+function wrapInline(marker: string, text: string): string {
+  let trimmed = text.trim();
+
+  if (!trimmed) return "";
+
+  let leading = text.startsWith(" ") ? " " : "";
+  let trailing = text.endsWith(" ") ? " " : "";
+
+  return `${leading}${marker}${trimmed}${marker}${trailing}`;
 }
 
 function unwrapLinkFilter(rawHref: string): string {
@@ -200,15 +174,4 @@ function unwrapLinkFilter(rawHref: string): string {
   }
 
   return href;
-}
-
-function wrapInline(marker: string, text: string): string {
-  let trimmed = text.trim();
-
-  if (!trimmed) return "";
-
-  let leading = text.startsWith(" ") ? " " : "";
-  let trailing = text.endsWith(" ") ? " " : "";
-
-  return `${leading}${marker}${trimmed}${marker}${trailing}`;
 }

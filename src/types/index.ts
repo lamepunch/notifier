@@ -1,1 +1,1 @@
-export type Provider = "kick" | "youtube" | "steam";
+export type Provider = "kick" | "youtube" | "steam" | "bungie";

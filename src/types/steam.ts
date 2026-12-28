@@ -1,13 +1,6 @@
-export interface SteamSubscription {
-  id: number;
-  name: string;
-  url: string;
-  active: boolean;
-  channel: string;
-  headerImage?: string;
-  summarize?: boolean;
-  createdAt: string;
-}
+import type { NewsSubscription } from "@/types/news";
+
+export type SteamSubscription = NewsSubscription<number>;
 
 export interface SteamAppMetadata {
   id: number;

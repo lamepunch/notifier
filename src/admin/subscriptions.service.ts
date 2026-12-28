@@ -1,6 +1,7 @@
 import { Transient, inject } from "stratal/di";
 import { HttpException } from "stratal/errors";
 
+import { AdminBungieService } from "@/admin/bungie.service";
 import { AdminChannelsService } from "@/admin/channels.service";
 import { AdminSteamService } from "@/admin/steam.service";
 import { AdminYouTubeService } from "@/admin/youtube.service";
@@ -8,7 +9,7 @@ import { KickApiService } from "@/kick/api.service";
 import { KickSubscriptionRepository } from "@/kick/subscription.repository";
 import type { Provider } from "@/types";
 
-const PROVIDERS: Provider[] = ["kick", "youtube", "steam"];
+const PROVIDERS: Provider[] = ["kick", "youtube", "steam", "bungie"];
 
 @Transient()
 export class AdminSubscriptionsService {
@@ -19,6 +20,8 @@ export class AdminSubscriptionsService {
     private readonly youtube: AdminYouTubeService,
     @inject(AdminSteamService)
     private readonly steam: AdminSteamService,
+    @inject(AdminBungieService)
+    private readonly bungie: AdminBungieService,
     @inject(KickSubscriptionRepository)
     private readonly kick: KickSubscriptionRepository,
     @inject(KickApiService)
@@ -35,7 +38,8 @@ export class AdminSubscriptionsService {
           (await this.kick.list()).map((record) => [this.kick.key(record.id), record]),
         );
       else if (name === "youtube") out[name] = await this.youtube.list();
-      else out[name] = await this.steam.list();
+      else if (name === "steam") out[name] = await this.steam.list();
+      else out[name] = await this.bungie.list();
 
     return out;
   }
@@ -45,6 +49,8 @@ export class AdminSubscriptionsService {
     let validatedChannel = await this.channels.validateTarget(channel);
 
     if (resolved === "steam") return this.steam.add(alias, validatedChannel, summarize);
+
+    if (resolved === "bungie") return this.bungie.add(alias, validatedChannel, summarize);
 
     if (resolved === "youtube") return this.youtube.add(alias, validatedChannel);
 
@@ -70,6 +76,8 @@ export class AdminSubscriptionsService {
     }
 
     if (resolved === "steam") return this.steam.setActive(id, active);
+
+    if (resolved === "bungie") return this.bungie.setActive(id, active);
 
     return this.youtube.setActive(id, active);
   }
