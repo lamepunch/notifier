@@ -123,7 +123,10 @@ export class AdminYouTubeService {
     if (!discord) throw new HttpException(502, "Discord rejected the message; check Workers Logs");
 
     // Stops a later hub ping or poll from posting it again.
-    await this.youtube.markVideoSent(video.videoId, video.published);
+    if (video.liveBroadcastContent === "upcoming")
+      await this.youtube.markUpcomingVideoSent(video.videoId, video.scheduledStartTime);
+    else await this.youtube.markVideoSent(video.videoId, video.published);
+
     return { videoId, channelId: video.channelId, discord };
   }
 }

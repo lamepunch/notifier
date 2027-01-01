@@ -11,6 +11,14 @@ export interface YouTubeSubscription {
   pollingMembers?: boolean;
 }
 
+export type YouTubeLiveBroadcastContent = "none" | "upcoming" | "live";
+
+export interface YouTubeLiveStreamingDetails {
+  scheduledStartTime?: string;
+  actualStartTime?: string;
+  actualEndTime?: string;
+}
+
 export interface YouTubeVideo {
   videoId: string;
   title: string;
@@ -20,6 +28,10 @@ export interface YouTubeVideo {
   updated: string;
   videoUrl: string;
   membersOnly?: boolean;
+  liveBroadcastContent?: YouTubeLiveBroadcastContent;
+  scheduledStartTime?: string;
+  actualStartTime?: string;
+  actualEndTime?: string;
 }
 
 export interface YouTubeFeedEntry {
@@ -58,7 +70,13 @@ export interface YouTubePlaylistItemsResponse {
 }
 
 export interface YouTubeVideoListResponse {
-  items?: { id?: string; snippet?: YouTubePlaylistItem["snippet"] }[];
+  items?: {
+    id?: string;
+    snippet?: YouTubePlaylistItem["snippet"] & {
+      liveBroadcastContent?: YouTubeLiveBroadcastContent;
+    };
+    liveStreamingDetails?: YouTubeLiveStreamingDetails;
+  }[];
 }
 
 export interface YouTubeTarget {

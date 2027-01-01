@@ -116,7 +116,7 @@ export class YouTubeApiService {
     if (!this.env.YOUTUBE_TOKEN) throw new Error("YOUTUBE_TOKEN is not set");
 
     let params = new URLSearchParams({
-      part: "snippet",
+      part: "snippet,liveStreamingDetails",
       id: videoId,
       key: this.env.YOUTUBE_TOKEN,
     });
@@ -133,11 +133,25 @@ export class YouTubeApiService {
     if (!item?.id) return null;
 
     // videos.list snippets match playlistItems snippets for the fields we read.
-    return (
+    let video =
       this.videosFromPlaylistItems([
         { snippet: item.snippet, contentDetails: { videoId: item.id } },
-      ])[0] ?? null
-    );
+      ])[0] ?? null;
+
+    if (!video) return null;
+
+    let liveBroadcastContent = item.snippet?.liveBroadcastContent;
+    let liveDetails = item.liveStreamingDetails;
+
+    if (liveBroadcastContent) video.liveBroadcastContent = liveBroadcastContent;
+
+    if (liveDetails?.scheduledStartTime) video.scheduledStartTime = liveDetails.scheduledStartTime;
+
+    if (liveDetails?.actualStartTime) video.actualStartTime = liveDetails.actualStartTime;
+
+    if (liveDetails?.actualEndTime) video.actualEndTime = liveDetails.actualEndTime;
+
+    return video;
   }
 
   private videosFromPlaylistItems(

@@ -1,11 +1,13 @@
 import { DI_TOKENS, Singleton, inject } from "stratal/di";
 import type { StratalEnv } from "stratal";
 
-import { YOUTUBE_PREFIX, youtubeVideoSentKey } from "@/kv";
+import { YOUTUBE_PREFIX, youtubeVideoSentKey, youtubeVideoUpcomingSentKey } from "@/kv";
 import { SubscriptionRepository } from "@/subscription.repository";
 import type { YouTubeSubscription } from "@/types/youtube";
 
 const VIDEO_SENT_TTL_IN_S = 7 * 24 * 60 * 60;
+const UPCOMING_EXTRA_TTL_IN_S = 24 * 60 * 60;
+const MAX_UPCOMING_TTL_IN_S = 30 * 24 * 60 * 60;
 
 /**
  * KV access for YouTube subscriptions (`youtube:{channelId}`) and the
@@ -86,6 +88,35 @@ export class YouTubeSubscriptionRepository extends SubscriptionRepository<
     return this.env.subs.put(youtubeVideoSentKey(videoId), published, {
       expirationTtl: VIDEO_SENT_TTL_IN_S,
     });
+  }
+
+  /** True while an upcoming heads-up marker exists for this video. */
+  hasSentUpcomingVideo(videoId: string): Promise<boolean> {
+    return this.env.subs.get(youtubeVideoUpcomingSentKey(videoId)).then((value) => value !== null);
+  }
+
+  /**
+   * Remember that an upcoming heads-up was posted so repeated pings while still
+   * upcoming do not re-post, while keeping `youtube_video_sent:` free for go-live.
+   */
+  markUpcomingVideoSent(videoId: string, scheduledStartTime?: string): Promise<void> {
+    let ttl = VIDEO_SENT_TTL_IN_S;
+    let scheduledMs = scheduledStartTime ? Date.parse(scheduledStartTime) : Number.NaN;
+
+    if (Number.isFinite(scheduledMs)) {
+      let untilStartInS = Math.ceil((scheduledMs - Date.now()) / 1_000);
+
+      ttl = Math.min(
+        MAX_UPCOMING_TTL_IN_S,
+        Math.max(VIDEO_SENT_TTL_IN_S, untilStartInS + UPCOMING_EXTRA_TTL_IN_S),
+      );
+    }
+
+    return this.env.subs.put(
+      youtubeVideoUpcomingSentKey(videoId),
+      scheduledStartTime ?? new Date().toISOString(),
+      { expirationTtl: ttl },
+    );
   }
 
   private setFlag(
